@@ -141,9 +141,30 @@ export function registerStatusRoute(ctx, { describe, describeCold, refresh, stat
       };
       res.once?.('close', onClose);
       try {
-        const accepted = await refresh(session, abort.signal);
-        if (accepted === undefined) {
-          sendJson(res, 409, { code: 'no-eligible-message', message: 'No eligible user message exists for title generation' });
+        const result = await refresh(session, abort.signal);
+        const outcome = result?.outcome ?? 'skipped';
+        const title = result?.after?.title;
+        // Every recognised outcome is a normal answer: the request was handled
+        // and the body says what happened. Only an exception is a 5xx. The two
+        // non-writing outcomes deliberately omit `title` so an older client
+        // falls through to its existing `code` branch instead of reading the
+        // unchanged value as a fresh success.
+        if (outcome === 'skipped') {
+          sendJson(res, 200, {
+            outcome,
+            code: 'no-eligible-message',
+            message: 'No eligible user message exists for title generation',
+            ...(typeof title === 'string' ? { current: title } : {}),
+          });
+          return;
+        }
+        if (outcome === 'replaced') {
+          sendJson(res, 200, {
+            outcome,
+            code: 'title-changed',
+            message: 'Title changed before the refresh result was saved',
+            ...(typeof title === 'string' ? { current: title } : {}),
+          });
           return;
         }
         try {
@@ -151,7 +172,11 @@ export function registerStatusRoute(ctx, { describe, describeCold, refresh, stat
         } catch {
           // Title is already accepted in the session log; flush failure is surfaced on next write.
         }
-        sendJson(res, 200, { title: accepted.title, source: accepted.source?.kind ?? 'provider' });
+        sendJson(res, 200, {
+          outcome,
+          title,
+          source: result?.after?.source?.kind ?? 'provider',
+        });
       } catch (error) {
         if (abort.signal.aborted) return;
         const safe = safeCategory(error);

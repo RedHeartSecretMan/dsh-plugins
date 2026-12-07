@@ -138,3 +138,29 @@ test('a failure timestamp is rendered in the configured time zone when present',
   assert.match(text, /时间 11-25 09:30/u);
   assert.match(text, /超时|timeoutMs/u);
 });
+
+test('the status text explains what counts as naming material', () => {
+  const text = renderTitleStatus({
+    summary: '内置规则',
+    builtin: { template: '[{date}][{type}] {topic}' },
+    supplemental: { count: 0, sources: [] },
+    title: { value: '标题', source: 'provider', pinned: false },
+    lastFailure: null,
+    probe: null,
+  });
+  assert.match(text, /命名素材\s+仅你发出的消息/u);
+});
+
+test('a preset title is not described as manually pinned', () => {
+  const text = renderTitleStatus({
+    summary: '内置规则',
+    builtin: {},
+    supplemental: { count: 0, sources: [] },
+    title: { value: '运行 Everythings 异步知识园丁', source: 'user', pinned: true, preset: true, presetKind: 'schedule' },
+    lastFailure: null,
+    probe: null,
+  });
+  assert.match(text, /来源：定时任务预设/u);
+  assert.match(text, /状态：预设（自动命名不会覆盖）/u);
+  assert.doesNotMatch(text, /手动固定/u);
+});

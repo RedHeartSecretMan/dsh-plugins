@@ -127,3 +127,23 @@ test('a failure superseded by a newer provider title or successful evaluation is
   }));
   assert.equal(newerFailure.lastFailure?.category, 'timeout');
 });
+
+test('a user title that predates the first human message is reported as a preset', () => {
+  const current = { title: '运行 Everythings 异步知识园丁', source: { kind: 'user' }, messageSeqs: [] };
+  const scheduled = describeTitleState(snapshot({ current, preset: { preset: true, schedule: true } }));
+  assert.equal(scheduled.title.pinned, true, 'the host pin rule still holds');
+  assert.equal(scheduled.title.preset, true);
+  assert.equal(scheduled.title.presetKind, 'schedule');
+  const external = describeTitleState(snapshot({ current, preset: { preset: true, schedule: false } }));
+  assert.equal(external.title.presetKind, 'external');
+});
+
+test('a manually pinned title is not a preset', () => {
+  const state = describeTitleState(snapshot({
+    current: { title: '[1124][文档] 我的标题', source: { kind: 'user' }, messageSeqs: [1] },
+    preset: { preset: false, schedule: true },
+  }));
+  assert.equal(state.title.pinned, true);
+  assert.equal(state.title.preset, false);
+  assert.equal('presetKind' in state.title, false);
+});

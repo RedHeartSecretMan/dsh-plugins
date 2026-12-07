@@ -189,9 +189,12 @@ window.__ModuleLoader__.load({
       return value === null || typeof value !== 'object' ? undefined : value;
     }
 
-    /** Classify a projected title state into one of the three visible kinds. */
+    /** Classify a projected title state into one of the visible kinds. */
     function titleStateKind(state) {
       if (state === undefined) return undefined;
+      if (state.preset === true && state.source === 'user') {
+        return state.schedule === true ? 'presetSchedule' : 'presetExternal';
+      }
       if (state.pinned === true) return 'pinned';
       if (state.source === 'provider') return 'auto';
       if (state.source === 'fallback') return 'fallback';
@@ -223,7 +226,7 @@ window.__ModuleLoader__.load({
       }));
     }
 
-    /** Glyph and locale key for each of the three visible title states. */
+    /** Glyph and locale key for each visible title state. */
     const STATUS_GLYPH = {
       auto: {
         parts: OWN_ICONS['session-title-template.auto'],
@@ -232,6 +235,14 @@ window.__ModuleLoader__.load({
       pinned: {
         parts: OWN_ICONS['session-title-template.pin'],
         labelKey: 'icon.pinned',
+      },
+      presetSchedule: {
+        parts: OWN_ICONS['session-title-template.pin'],
+        labelKey: 'icon.presetSchedule',
+      },
+      presetExternal: {
+        parts: OWN_ICONS['session-title-template.pin'],
+        labelKey: 'icon.presetExternal',
       },
       fallback: {
         parts: FALLBACK_PARTS,
@@ -274,11 +285,14 @@ window.__ModuleLoader__.load({
         ? 'var(--dsw-alias-state-warn-secondary)'
         : 'var(--dsw-alias-hovercard-label-primary)';
       const titleKey = kind === 'pinned' ? 'hover.pinned'
-        : kind === 'fallback' ? 'hover.fallback'
-          : 'hover.auto';
+        : kind === 'presetSchedule' ? 'hover.presetSchedule'
+          : kind === 'presetExternal' ? 'hover.presetExternal'
+            : kind === 'fallback' ? 'hover.fallback'
+              : 'hover.auto';
       const noteKey = kind === 'pinned' ? 'hover.pinnedNote'
-        : kind === 'fallback' ? 'hover.fallbackNote'
-          : 'hover.autoNote';
+        : kind === 'presetSchedule' || kind === 'presetExternal' ? 'hover.presetNote'
+          : kind === 'fallback' ? 'hover.fallbackNote'
+            : 'hover.autoNote';
       return h('div', {
         style: { display: 'flex', alignItems: 'flex-start', gap: 8, minWidth: 0 },
       },
@@ -341,19 +355,23 @@ window.__ModuleLoader__.load({
       const sources = Array.isArray(supplemental.sources) ? supplemental.sources : [];
       const count = Number.isSafeInteger(supplemental.count) ? supplemental.count : sources.length;
       const dateParts = [builtin.dateFormat, builtin.timezone].filter(v => typeof v === 'string' && v !== '');
-      const kind = title.pinned === true
-        ? 'pinned'
-        : title.source === 'provider'
-          ? 'auto'
-          : title.source === 'fallback'
-            ? 'fallback'
-            : undefined;
+      const kind = title.preset === true
+        ? (title.presetKind === 'schedule' ? 'presetSchedule' : 'presetExternal')
+        : title.pinned === true
+          ? 'pinned'
+          : title.source === 'provider'
+            ? 'auto'
+            : title.source === 'fallback'
+              ? 'fallback'
+              : undefined;
       const value = typeof title.value === 'string' && title.value.trim() !== '' ? title.value : undefined;
       const pinStatus = kind === 'pinned'
         ? t('dialog.pinState.pinned')
-        : kind === 'fallback'
-          ? t('dialog.pinState.fallback')
-          : t('dialog.pinState.unpinned');
+        : kind === 'presetSchedule' || kind === 'presetExternal'
+          ? t('dialog.pinState.preset')
+          : kind === 'fallback'
+            ? t('dialog.pinState.fallback')
+            : t('dialog.pinState.unpinned');
 
       let failure = null;
       if (snapshot?.lastFailure !== null && snapshot?.lastFailure !== undefined) {
@@ -400,6 +418,7 @@ window.__ModuleLoader__.load({
           topicLength: builtin.topicMaxChars !== undefined
             ? t('dialog.topicLengthValue', { min: builtin.topicMinChars ?? 0, max: builtin.topicMaxChars })
             : undefined,
+          material: t('dialog.materialValue'),
         },
         supplements: sources,
         title: {
@@ -422,7 +441,7 @@ window.__ModuleLoader__.load({
     function parseStatusReport(text, t) {
       const report = {
         ruleSummary: undefined,
-        builtin: { template: undefined, dateSource: undefined, types: [], topicLength: undefined },
+        builtin: { template: undefined, dateSource: undefined, types: [], topicLength: undefined, material: undefined },
         supplements: [],
         title: { value: undefined, kind: undefined, sourceLabel: undefined, pinStatus: undefined },
         failure: null,
@@ -469,13 +488,14 @@ window.__ModuleLoader__.load({
           continue;
         }
         if (section === 'builtin') {
-          const kv = trimmed.match(/^(标题格式|日期来源|类型词表|主题长度)\s+(.+)$/u);
+          const kv = trimmed.match(/^(标题格式|日期来源|类型词表|主题长度|命名素材)\s+(.+)$/u);
           if (kv) {
             const [, label, value] = kv;
             if (label === '标题格式') report.builtin.template = value.trim();
             else if (label === '日期来源') report.builtin.dateSource = value.trim();
             else if (label === '类型词表') report.builtin.types = value.split('、').map(s => s.trim()).filter(Boolean);
             else if (label === '主题长度') report.builtin.topicLength = value.trim();
+            else if (label === '命名素材') report.builtin.material = value.trim();
           } else {
             report.extraLines.push(trimmed);
           }
@@ -501,6 +521,8 @@ window.__ModuleLoader__.load({
         }
       }
       if (rawPin.startsWith('已固定') || rawSource.includes('手动')) report.title.kind = 'pinned';
+      else if (rawSource.includes('定时任务预设')) report.title.kind = 'presetSchedule';
+      else if (rawSource.includes('外部预设')) report.title.kind = 'presetExternal';
       else if (rawSource.includes('回退')) report.title.kind = 'fallback';
       else if (rawSource.includes('自动')) report.title.kind = 'auto';
       else if (rawSource !== '') report.title.sourceLabel = rawSource;
@@ -829,14 +851,17 @@ window.__ModuleLoader__.load({
 
       const badgeLabel = kind === 'auto' ? t('dialog.badge.auto')
         : kind === 'pinned' ? t('dialog.badge.pinned')
-          : kind === 'fallback' ? t('dialog.badge.fallback')
-            : report?.title?.sourceLabel;
+          : kind === 'presetSchedule' ? t('dialog.badge.presetSchedule')
+            : kind === 'presetExternal' ? t('dialog.badge.presetExternal')
+              : kind === 'fallback' ? t('dialog.badge.fallback')
+                : report?.title?.sourceLabel;
       const pinStatusText = report?.title?.pinStatus;
 
       const hasRules = report !== null && (
         report.builtin.template !== undefined
         || report.builtin.dateSource !== undefined
         || report.builtin.topicLength !== undefined
+        || report.builtin.material !== undefined
         || report.builtin.types.length > 0
         || report.supplements.length > 0
       );
@@ -958,6 +983,9 @@ window.__ModuleLoader__.load({
                 ),
                 report.builtin.topicLength === undefined ? null : h(RuleRow, { label: t('dialog.topicLength') },
                   h('span', { style: ruleValueStyle() }, report.builtin.topicLength),
+                ),
+                report.builtin.material === undefined ? null : h(RuleRow, { label: t('dialog.material') },
+                  h('span', { style: ruleValueStyle() }, report.builtin.material),
                 ),
                 report.builtin.types.length === 0 ? null : h(RuleRow, { label: t('dialog.types') },
                   h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: 5 } },
@@ -3165,6 +3193,22 @@ window.__ModuleLoader__.load({
                 body: JSON.stringify({ sessionId }),
               });
               const payload = await response.json().catch(() => null);
+              if (response.ok && typeof payload?.outcome === 'string') {
+                const title = typeof payload.title === 'string' ? payload.title : displayTitle;
+                const current = typeof payload.current === 'string' ? payload.current : displayTitle;
+                if (payload.outcome === 'skipped') {
+                  ctx.contextMenus.notify(t('menu.autoSkipped'), false);
+                } else if (payload.outcome === 'replaced') {
+                  ctx.contextMenus.notify(t('menu.autoReplaced', { title: current }), false);
+                } else if (payload.outcome === 'fallback') {
+                  ctx.contextMenus.notify(t('menu.autoFallback', { title }), false);
+                } else if (payload.outcome === 'kept') {
+                  ctx.contextMenus.notify(t('menu.autoKept'), true);
+                } else {
+                  ctx.contextMenus.notify(t('menu.autoDone', { title }), true);
+                }
+                return;
+              }
               if (response.ok && typeof payload?.title === 'string') {
                 ctx.contextMenus.notify(t('menu.autoDone', { title: payload.title }), true);
                 return;
@@ -3202,7 +3246,11 @@ window.__ModuleLoader__.load({
             ctx.contextMenus.notify(String(outcome.text || t('menu.autoFailed')), false);
             return;
           }
-          ctx.contextMenus.notify(String(outcome.text ?? t('menu.done')), true);
+          // The command reports every outcome as success kind; only a real new
+          // title earns the success tone when the HTTP route is unavailable.
+          const text = String(outcome.text ?? t('menu.done'));
+          const neutral = /^(?:标题未变：|已回退为内置标题：|标题已被改为：)/u.test(text);
+          ctx.contextMenus.notify(text, !neutral);
         } catch (error) {
           ctx.contextMenus.notify(error instanceof Error && error.message ? error.message : t('menu.autoFailed'), false);
         } finally {
@@ -3374,6 +3422,10 @@ window.__ModuleLoader__.load({
             'menu.autoRunning': '正在自动生成会话标题…',
             'menu.autoInProgress': '当前会话正在生成标题，请稍候。',
             'menu.autoDone': '会话标题已更新：{title}',
+            'menu.autoKept': '已重新生成，模型保留原标题',
+            'menu.autoSkipped': '标题未变：还没有你的消息',
+            'menu.autoFallback': '已回退为内置标题：{title}',
+            'menu.autoReplaced': '标题已被改为：{title}',
             'menu.autoFailed': '自动生成标题失败',
             'menu.autoFailedCategory': '自动生成标题失败（类别：{category}），详情见诊断日志。',
             'menu.noEligibleMessage': '会话还没有可用于生成标题的用户消息。',
@@ -3532,11 +3584,16 @@ window.__ModuleLoader__.load({
             'yaml.invalidSyntax': '{message}',
             'icon.auto': '标题由插件自动生成',
             'icon.pinned': '标题已手动固定',
+            'icon.presetSchedule': '标题由定时任务预设',
+            'icon.presetExternal': '标题由外部入口预设',
             'icon.fallback': '当前为临时回退标题',
             'hover.auto': '自动生成标题',
             'hover.autoNote': '话题变化时自动更新',
             'hover.pinned': '手动固定标题',
             'hover.pinnedNote': '自动命名不再覆盖',
+            'hover.presetSchedule': '定时任务预设标题',
+            'hover.presetExternal': '外部预设标题',
+            'hover.presetNote': '自动命名不会覆盖',
             'hover.fallback': '临时回退标题',
             'hover.fallbackNote': '尚未生成正式标题',
             'dialog.title': '查看状态',
@@ -3546,9 +3603,12 @@ window.__ModuleLoader__.load({
             'dialog.noTitle': '尚无标题',
             'dialog.badge.auto': '自动生成',
             'dialog.badge.pinned': '手动固定',
+            'dialog.badge.presetSchedule': '定时任务预设',
+            'dialog.badge.presetExternal': '外部预设',
             'dialog.badge.fallback': '临时回退',
             'dialog.pinStateLine': '固定状态：{state}',
             'dialog.pinState.pinned': '已固定（自动命名不再覆盖）',
+            'dialog.pinState.preset': '预设（自动命名不会覆盖）',
             'dialog.pinState.unpinned': '未固定',
             'dialog.pinState.fallback': '未固定（尚未生成正式标题）',
             'dialog.lastFailure': '最近失败',
@@ -3571,6 +3631,8 @@ window.__ModuleLoader__.load({
             'dialog.dateSource': '日期来源',
             'dialog.dateSourceValue': '会话创建时间 · {parts}',
             'dialog.topicLength': '主题长度',
+            'dialog.material': '命名素材',
+            'dialog.materialValue': '仅你发出的消息（助理回复与定时提醒不计入）',
             'dialog.topicLengthValue': '{min}-{max} 字宽',
             'dialog.types': '类型词表',
             'dialog.supplements': '补充规则',
@@ -3599,6 +3661,10 @@ window.__ModuleLoader__.load({
             'menu.autoRunning': 'Generating session title…',
             'menu.autoInProgress': 'Title generation is already running for this session.',
             'menu.autoDone': 'Session title updated: {title}',
+            'menu.autoKept': 'Regenerated; the model kept the current title',
+            'menu.autoSkipped': 'Title unchanged: no message from you yet',
+            'menu.autoFallback': 'Fell back to the built-in title: {title}',
+            'menu.autoReplaced': 'Title changed to: {title}',
             'menu.autoFailed': 'Could not generate the title',
             'menu.autoFailedCategory': 'Could not generate the title (category: {category}). See diagnostics.',
             'menu.noEligibleMessage': 'This session has no user message eligible for title generation yet.',
@@ -3757,11 +3823,16 @@ window.__ModuleLoader__.load({
             'yaml.invalidSyntax': '{message}',
             'icon.auto': 'Title generated by the plugin',
             'icon.pinned': 'Title pinned manually',
+            'icon.presetSchedule': 'Title preset by a scheduled task',
+            'icon.presetExternal': 'Title preset by an external entry',
             'icon.fallback': 'Showing a temporary fallback title',
             'hover.auto': 'Auto-generated title',
             'hover.autoNote': 'Updates automatically on topic shifts',
             'hover.pinned': 'Manually pinned title',
             'hover.pinnedNote': 'Automatic naming will not overwrite it',
+            'hover.presetSchedule': 'Preset by a scheduled task',
+            'hover.presetExternal': 'Preset by an external entry',
+            'hover.presetNote': 'Automatic naming will not overwrite it',
             'hover.fallback': 'Temporary fallback title',
             'hover.fallbackNote': 'Not yet replaced by a generated title',
             'dialog.title': 'View status',
@@ -3771,9 +3842,12 @@ window.__ModuleLoader__.load({
             'dialog.noTitle': 'No title yet',
             'dialog.badge.auto': 'Automatic',
             'dialog.badge.pinned': 'Pinned',
+            'dialog.badge.presetSchedule': 'Scheduled preset',
+            'dialog.badge.presetExternal': 'External preset',
             'dialog.badge.fallback': 'Fallback',
             'dialog.pinStateLine': 'Pin state: {state}',
             'dialog.pinState.pinned': 'Pinned (automatic naming will not overwrite it)',
+            'dialog.pinState.preset': 'Preset (automatic naming will not overwrite it)',
             'dialog.pinState.unpinned': 'Not pinned',
             'dialog.pinState.fallback': 'Not pinned (not yet replaced by a generated title)',
             'dialog.lastFailure': 'Last failure',
@@ -3796,6 +3870,8 @@ window.__ModuleLoader__.load({
             'dialog.dateSource': 'Date source',
             'dialog.dateSourceValue': 'Session creation time · {parts}',
             'dialog.topicLength': 'Topic length',
+            'dialog.material': 'Naming material',
+            'dialog.materialValue': 'Messages you send only (assistant replies and scheduled reminders do not count)',
             'dialog.topicLengthValue': '{min}-{max} width units',
             'dialog.types': 'Type set',
             'dialog.supplements': 'Supplements',

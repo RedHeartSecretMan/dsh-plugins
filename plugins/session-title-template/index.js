@@ -9,7 +9,8 @@ import { describeTitleState } from './lib/title-state.js';
 import { resolveColdRoute, resolveRoute } from './lib/run.js';
 import { createRoleProbe } from './lib/role-probe.js';
 import { registerCoordination } from './lib/coordination.js';
-import { titleStateProjectionDefinition } from './lib/projection.js';
+import { presetFactsOfEvents, SESSION_TITLE_STATE_KEY, titleStateProjectionDefinition } from './lib/projection.js';
+import { createRefresh } from './lib/refresh.js';
 import { registerTitleCommands } from './lib/commands.js';
 import { registerStatusRoute } from './lib/status-route.js';
 import { registerSettingsRoute } from './lib/settings-route.js';
@@ -51,11 +52,21 @@ export async function apply(ctx, rawConfig) {
   });
 
   // One shared explicit-refresh helper used by tools, `/title`, and the sidebar route.
-  const refreshSession = async (session, signal) => {
-    const id = String(session.id);
-    forcedRefreshes.add(id);
-    try { return await ctx.sessionTitle.refresh(session, signal); }
-    finally { forcedRefreshes.delete(id); }
+  const refreshSession = createRefresh({ ctx, forcedRefreshes });
+
+  /** Read the plugin's own projection for one live session, tolerating absence. */
+  const projectedTitleState = (session) => {
+    try {
+      const projections = ctx.sessionProjections;
+      const values = typeof projections?.snapshot === 'function'
+        ? projections.snapshot(session, [SESSION_TITLE_STATE_KEY])?.values
+        : undefined;
+      const projected = values?.[SESSION_TITLE_STATE_KEY]
+        ?? projections?.stateOf?.(session, SESSION_TITLE_STATE_KEY);
+      return projected === null || typeof projected !== 'object' ? undefined : projected;
+    } catch {
+      return undefined;
+    }
   };
 
   // One callback answers the whole status question for a live session, read-only.
@@ -68,6 +79,7 @@ export async function apply(ctx, rawConfig) {
     return describeTitleState({
       config,
       current: ctx.sessionTitle.get(session),
+      preset: projectedTitleState(session),
       guidance,
       probe: route === undefined ? undefined : roleProbe.verdictOf(route),
       records: await state.recentRecords(),
@@ -112,6 +124,7 @@ export async function apply(ctx, rawConfig) {
       snapshot: describeTitleState({
         config,
         current,
+        preset: presetFactsOfEvents(observed.events),
         guidance,
         probe: route === undefined ? undefined : roleProbe.verdictOf(route),
         records: await state.recentRecords(),
@@ -152,6 +165,7 @@ export async function apply(ctx, rawConfig) {
     lifetime,
     providerId: name,
     describe: describeSession,
+    refresh: refreshSession,
     backfill: {
       plan: () => planBackfill(ctx, { config, state, titleOptions }),
       apply: async ids => applyBackfill(ctx, { config, state, titleOptions, activeRetitles }, ids),

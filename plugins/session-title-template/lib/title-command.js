@@ -134,6 +134,7 @@ export function renderTitleStatus(snapshot) {
   }
   if (Array.isArray(builtin.types) && builtin.types.length > 0) rules.push(`  类型词表    ${builtin.types.join('、')}`);
   if (builtin.topicMaxChars !== undefined) rules.push(`  主题长度    ${builtin.topicMinChars ?? 0}-${builtin.topicMaxChars} 字宽`);
+  rules.push('  命名素材    仅你发出的消息（助理回复与定时提醒不计入）');
   if (rules.length > 0) lines.push('内置规则', ...rules);
 
   const count = supplemental.count ?? 0;
@@ -145,8 +146,13 @@ export function renderTitleStatus(snapshot) {
   lines.push('当前标题');
   const value = title.value;
   lines.push(typeof value === 'string' && value.trim() !== '' ? `  ${value}` : '  尚无标题');
-  if (title.source !== undefined) lines.push(`  来源：${describeSource(title.source)}`);
-  lines.push(`  状态：${title.pinned === true ? '已固定（自动命名不再覆盖）' : '未固定'}`);
+  if (title.preset === true) {
+    lines.push(`  来源：${title.presetKind === 'schedule' ? '定时任务预设' : '外部预设'}`);
+    lines.push('  状态：预设（自动命名不会覆盖）');
+  } else {
+    if (title.source !== undefined) lines.push(`  来源：${describeSource(title.source)}`);
+    lines.push(`  状态：${title.pinned === true ? '已固定（自动命名不再覆盖）' : '未固定'}`);
+  }
 
   if (lastFailure !== null && lastFailure !== undefined) {
     const where = typeof lastFailure.route === 'string' ? `，路由 ${lastFailure.route}` : '';

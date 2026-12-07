@@ -203,9 +203,13 @@ test('registers an authenticated POST refresh route that refreshes live sessions
     describe: async () => ({}),
     refresh: async (target) => {
       assert.equal(target, session);
-      if (mode === 'empty') return undefined;
+      if (mode === 'empty') return { before: undefined, after: undefined, outcome: 'skipped', reason: 'no-title' };
       if (mode === 'error') throw Object.assign(new Error('secret-token-body'), { code: 'ETIMEDOUT' });
-      return { title: '[1125][优化] 刷新后的标题', source: { kind: 'provider' } };
+      return {
+        before: { title: '旧标题', source: { kind: 'user' }, eventSeq: 4 },
+        after: { title: '[1125][优化] 刷新后的标题', source: { kind: 'provider' }, eventSeq: 8 },
+        outcome: 'regenerated',
+      };
     },
     state: { record: entry => records.push(entry) },
   });
@@ -245,14 +249,16 @@ test('registers an authenticated POST refresh route that refreshes live sessions
   await refreshRoute.handler({ method: 'POST', headers: jsonHeaders, body: { sessionId: 'S1' } }, res200, owner);
   assert.equal(res200.statusCode, 200);
   assert.equal(res200.headers.get('cache-control'), 'no-store');
-  assert.deepEqual(res200.json(), { title: '[1125][优化] 刷新后的标题', source: 'provider' });
+  assert.deepEqual(res200.json(), { outcome: 'regenerated', title: '[1125][优化] 刷新后的标题', source: 'provider' });
   assert.equal(flushed, 1);
 
   mode = 'empty';
-  const res409 = createMockResponse();
-  await refreshRoute.handler({ method: 'POST', headers: jsonHeaders, body: { sessionId: 'S1' } }, res409, owner);
-  assert.equal(res409.statusCode, 409);
-  assert.equal(res409.json().code, 'no-eligible-message');
+  const resSkipped = createMockResponse();
+  await refreshRoute.handler({ method: 'POST', headers: jsonHeaders, body: { sessionId: 'S1' } }, resSkipped, owner);
+  assert.equal(resSkipped.statusCode, 200, 'a skipped refresh is a handled result, not a conflict');
+  assert.equal(resSkipped.json().outcome, 'skipped');
+  assert.equal(resSkipped.json().code, 'no-eligible-message');
+  assert.equal('title' in resSkipped.json(), false, 'an unchanged title must not look like a fresh result');
 
   mode = 'error';
   const res500 = createMockResponse();
@@ -265,4 +271,58 @@ test('registers an authenticated POST refresh route that refreshes live sessions
 
   for (const dispose of disposers) dispose();
   assert.equal(refreshRoute.disposed, true);
+});
+
+test('every refresh outcome is 200 with a shape a client can trust', async () => {
+  const session = { id: 'S1' };
+  const { ctx, routes } = createHostContext({ sessions: new Map([['S1', session]]) });
+  ctx.sessions.flush = async () => true;
+  let result;
+  registerStatusRoute(ctx, { refresh: async () => result });
+  const route = routes.find(candidate => candidate.path === REFRESH_ROUTE_PATH);
+  const owner = { principal: { kind: 'owner' } };
+  const headers = { 'content-type': 'application/json; charset=utf-8' };
+  const call = async () => {
+    const res = createMockResponse();
+    await route.handler({ method: 'POST', headers, body: { sessionId: 'S1' } }, res, owner);
+    assert.equal(res.statusCode, 200);
+    return res.json();
+  };
+
+  result = {
+    before: { title: 'X', source: { kind: 'provider' }, eventSeq: 1 },
+    after: { title: 'X', source: { kind: 'provider' }, eventSeq: 2 },
+    outcome: 'kept',
+  };
+  assert.deepEqual(await call(), { outcome: 'kept', title: 'X', source: 'provider' });
+
+  result = {
+    before: { title: 'X', source: { kind: 'provider' }, eventSeq: 1 },
+    after: { title: 'F', source: { kind: 'fallback' }, eventSeq: 2 },
+    outcome: 'fallback',
+  };
+  assert.deepEqual(await call(), { outcome: 'fallback', title: 'F', source: 'fallback' });
+
+  result = {
+    before: { title: 'X', source: { kind: 'provider' }, eventSeq: 1 },
+    after: { title: 'Y', source: { kind: 'user' }, eventSeq: 3 },
+    outcome: 'replaced',
+  };
+  const replaced = await call();
+  assert.equal(replaced.outcome, 'replaced');
+  assert.equal(replaced.code, 'title-changed');
+  assert.equal(replaced.current, 'Y');
+  assert.equal('title' in replaced, false);
+
+  result = {
+    before: { title: '任务名', source: { kind: 'user' }, eventSeq: 3 },
+    after: { title: '任务名', source: { kind: 'user' }, eventSeq: 3 },
+    outcome: 'skipped',
+    reason: 'no-eligible-input',
+  };
+  const skipped = await call();
+  assert.equal(skipped.outcome, 'skipped');
+  assert.equal(skipped.code, 'no-eligible-message');
+  assert.equal(skipped.current, '任务名');
+  assert.equal('title' in skipped, false);
 });

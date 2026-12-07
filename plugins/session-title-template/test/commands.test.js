@@ -30,7 +30,9 @@ function fixture({ session = { id: 'S1' }, describe, refresh, rename, describeEr
       async refresh(target) {
         calls.refresh.push(target.id);
         if (refresh !== undefined) return refresh(target);
-        return { title: '[1124][修复] 新标题', source: { kind: 'provider' }, messageSeqs: [1], eventSeq: 9 };
+        const before = current;
+        current = { title: '[1124][修复] 新标题', source: { kind: 'provider' }, messageSeqs: [1], eventSeq: 9 };
+        return { before, after: current, outcome: before.title === current.title ? 'kept' : 'regenerated' };
       },
     },
     sessions: { flush: async () => true, get: id => (id === session.id ? session : undefined) },
@@ -106,6 +108,37 @@ test('refresh without an eligible title says so', async () => {
   const result = await f.run('refresh');
   assert.equal(result.kind, 'error');
   assert.match(result.text, /消息|标题/u);
+});
+
+test('a skipped result keeps the title and explains the next step', async () => {
+  const before = { title: '运行 Everythings 异步知识园丁', source: { kind: 'user' }, messageSeqs: [], eventSeq: 3 };
+  const f = fixture({
+    refresh: async () => ({ before, after: before, outcome: 'skipped', reason: 'no-eligible-input' }),
+  });
+  const result = await f.run('refresh');
+  assert.equal(result.kind, 'success');
+  assert.match(result.text, /标题未变：还没有你的消息/u);
+  assert.doesNotMatch(result.text, /已解除固定|新标题/u);
+  assert.match(result.text, /\/title pin/u);
+});
+
+test('a kept result says the model kept the title', async () => {
+  const before = { title: '[1124][修复] 保持标题', source: { kind: 'provider' }, eventSeq: 4 };
+  const after = { ...before, eventSeq: 5 };
+  const f = fixture({ refresh: async () => ({ before, after, outcome: 'kept' }) });
+  const result = await f.run('refresh');
+  assert.equal(result.kind, 'success');
+  assert.match(result.text, /已重新生成，模型保留原标题：\[1124\]\[修复\] 保持标题/u);
+  assert.doesNotMatch(result.text, /已解除固定/u);
+});
+
+test('a replaced result reports the winning title instead of a saved result', async () => {
+  const before = { title: '旧标题', source: { kind: 'provider' }, eventSeq: 4 };
+  const after = { title: '别处改的标题', source: { kind: 'user' }, eventSeq: 6 };
+  const f = fixture({ refresh: async () => ({ before, after, outcome: 'replaced' }) });
+  const result = await f.run('refresh');
+  assert.equal(result.kind, 'success');
+  assert.match(result.text, /标题已被改为：别处改的标题，本次结果未保留/u);
 });
 
 test('pin fixes the title through the official service', async () => {

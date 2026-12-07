@@ -12,6 +12,12 @@
  * restarted Harness has no basis for claiming them, and a cached value would
  * outlive the condition that produced it.
  *
+ * The projection also separates two states the Host's `source` alone cannot:
+ * a title the user pinned by hand, and a title some external owner wrote before
+ * the first human message (a scheduled task reuses `sessionTitle.rename()`, so
+ * both arrive as `source: 'user'`). `preset` and `schedule` are that
+ * distinction, derived only from event order and message sources.
+ *
  * @module session-title-template/projection
  */
 
@@ -40,21 +46,53 @@ function schema(check) {
 
 const isSource = value => value === null || SOURCE_KINDS.includes(value);
 const isTitle = value => value === null || typeof value === 'string';
-const isPinned = value => typeof value === 'boolean';
+const isFlag = value => typeof value === 'boolean';
+const isSeq = value => value === null || (Number.isSafeInteger(value) && value >= 0);
+const isMessageSource = value => value === null || typeof value === 'string';
 
-/** Written state: the folded title facts. */
+/** Written state: the folded title facts plus the preset evidence. */
 const stateSchema = schema(value => value !== null
   && typeof value === 'object'
   && isTitle(value.title)
   && isSource(value.source)
-  && isPinned(value.pinned));
+  && isFlag(value.pinned)
+  && isFlag(value.preset)
+  && isFlag(value.schedule)
+  && isSeq(value.firstUserSeq)
+  && isMessageSource(value.firstMessageSource));
 
-/** Client view: the same fields, which is all a row needs. */
-const viewSchema = stateSchema;
+/** Client view: the fields a row needs, without the ordering evidence. */
+const viewSchema = schema(value => value !== null
+  && typeof value === 'object'
+  && isTitle(value.title)
+  && isSource(value.source)
+  && isFlag(value.pinned)
+  && isFlag(value.preset)
+  && isFlag(value.schedule));
 
-/** State before any title event lands. */
+/**
+ * Report whether a user-sourced title event predates every human message.
+ *
+ * The same predicate feeds the live fold and the cold-log scan, so a scheduled
+ * or external preset cannot be classified two different ways.
+ *
+ * @param source - Title event source kind.
+ * @param titleSeq - Title event sequence, when known.
+ * @param firstUserSeq - First human message sequence, or null when none exists.
+ * @returns `true` when the title was written before the session had a human message.
+ */
+function isPresetTitle(source, titleSeq, firstUserSeq) {
+  if (source !== 'user') return false;
+  if (firstUserSeq === null) return true;
+  return Number.isSafeInteger(titleSeq) && titleSeq < firstUserSeq;
+}
+
+/** State before any relevant event lands. */
 function initialState() {
-  return { title: null, source: null, pinned: false };
+  return {
+    title: null, source: null, pinned: false, preset: false, schedule: false,
+    firstUserSeq: null, firstMessageSource: null,
+  };
 }
 
 /**
@@ -69,6 +107,23 @@ function initialState() {
  * @returns The next state, or the same state when the event is not ours.
  */
 function apply(state, event) {
+  if (event?.type === 'user/message') {
+    const source = event.data?.source?.kind ?? null;
+    const first = state.firstMessageSource === null;
+    const firstUserSeq = source === 'user' && state.firstUserSeq === null && Number.isSafeInteger(event.seq)
+      ? event.seq
+      : state.firstUserSeq;
+    if (!first && firstUserSeq === state.firstUserSeq) return state;
+    const firstMessageSource = first ? source : state.firstMessageSource;
+    return {
+      ...state,
+      firstUserSeq,
+      firstMessageSource,
+      // Only the first message can identify a scheduled delivery: a reminder
+      // arriving later in an externally preset session must not relabel it.
+      schedule: firstMessageSource === 'schedule',
+    };
+  }
   if (event?.type !== 'session/title') return state;
   const source = event.data?.source?.kind;
   return {
@@ -76,7 +131,62 @@ function apply(state, event) {
     source: isSource(source) ? source : null,
     // Pinning is the host's own rule: a user-sourced title pins the session.
     pinned: source === 'user',
+    preset: isPresetTitle(source, event.seq, state.firstUserSeq),
+    schedule: state.schedule,
+    firstUserSeq: state.firstUserSeq,
+    firstMessageSource: state.firstMessageSource,
   };
+}
+
+/**
+ * Derive the preset facts from a complete event log.
+ *
+ * A cold session has no live projection handle, but its status still needs the
+ * same distinction. The rule is the one `apply` implements: a user-sourced title
+ * that predates every human message cannot have been pinned by the user.
+ *
+ * @param events - Complete ordered session events.
+ * @returns `{ preset, schedule }`, or undefined when the log carries no title.
+ */
+export function presetFactsOfEvents(events) {
+  if (!Array.isArray(events)) return undefined;
+  let firstUserSeq = null;
+  let firstMessageSource = null;
+  let titleEvent;
+  for (const event of events) {
+    if (event?.type === 'user/message') {
+      const source = event.data?.source?.kind ?? null;
+      if (firstMessageSource === null) firstMessageSource = source;
+      if (source === 'user' && firstUserSeq === null && Number.isSafeInteger(event.seq)) firstUserSeq = event.seq;
+    } else if (event?.type === 'session/title') {
+      titleEvent = event;
+    }
+  }
+  if (titleEvent === undefined) return undefined;
+  const source = titleEvent.data?.source?.kind;
+  return {
+    preset: isPresetTitle(source, titleEvent.seq, firstUserSeq),
+    schedule: firstMessageSource === 'schedule',
+  };
+}
+
+/** Cached client views, so one immutable state always maps to one view object. */
+const viewCache = new WeakMap();
+
+/** Build or reuse the client view for one state. */
+function viewOf(state) {
+  let view = viewCache.get(state);
+  if (view === undefined) {
+    view = {
+      title: state.title,
+      source: state.source,
+      pinned: state.pinned,
+      preset: state.preset,
+      schedule: state.schedule,
+    };
+    viewCache.set(state, view);
+  }
+  return view;
 }
 
 /**
@@ -87,13 +197,13 @@ function apply(state, event) {
  */
 export const titleStateProjectionDefinition = {
   key: SESSION_TITLE_STATE_KEY,
-  stateVersion: 1,
+  stateVersion: 2,
   stateSchema,
   init: () => initialState(),
   apply,
   wire: {
     viewSchema,
-    view: state => state,
+    view: viewOf,
     summary: true,
   },
 };

@@ -3,17 +3,12 @@ import { registerDescribeTool, registerRenameTool } from './rename.js';
 import { registerBackfillTool } from './backfill-tool.js';
 
 export async function registerCoordination(ctx, {
-  config, state, forcedRefreshes, lifetime, providerId, describe, backfill,
+  config, state, forcedRefreshes, lifetime, providerId, describe, refresh, backfill,
 }) {
   const fibers = [];
   fibers.push(ctx.inject?.(['tools'], async (toolCtx) => {
     if (lifetime.signal.aborted) return;
-    registerRenameTool(toolCtx, async (session, signal) => {
-      const id = String(session.id);
-      forcedRefreshes.add(id);
-      try { return await ctx.sessionTitle.refresh(session, signal); }
-      finally { forcedRefreshes.delete(id); }
-    });
+    registerRenameTool(toolCtx, refresh);
     if (describe !== undefined) registerDescribeTool(toolCtx, describe);
     // Historical repair is opt-in by configuration, like the automatic pass.
     if (backfill !== undefined && config.backfill.enabled) registerBackfillTool(toolCtx, backfill);

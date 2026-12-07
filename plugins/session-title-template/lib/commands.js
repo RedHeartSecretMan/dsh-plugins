@@ -102,15 +102,38 @@ async function run(parsed, session, signal, deps) {
   }
   // Regenerating is also how automatic naming resumes: the Host treats an
   // explicit refresh as a release of the pin, so no separate verb is needed.
-  const wasPinned = deps.sessionTitle.get(session)?.source?.kind === 'user';
-  const title = await refresh(session, signal);
-  if (title === undefined) {
-    return { kind: 'error', text: '会话还没有可用于生成标题的用户消息。' };
+  const result = await refresh(session, signal);
+  if (result === undefined) return { kind: 'error', text: '会话标题刷新没有返回结果。' };
+  return { kind: 'success', text: renderRefreshResult(result) };
+}
+
+/**
+ * Render one refresh outcome for the `/title` command body.
+ *
+ * A successful regeneration is the only outcome allowed to say "已解除固定":
+ * the other outcomes either wrote nothing or lost the race, and claiming a
+ * release there is exactly the false success this wording replaces.
+ *
+ * @param result - Shared refresh result from `lib/refresh.js`.
+ * @returns Multi-line command output.
+ */
+function renderRefreshResult(result) {
+  const title = result.after?.title;
+  const wasPinned = result.before?.source?.kind === 'user';
+  switch (result.outcome) {
+    case 'regenerated':
+      return wasPinned
+        ? `新标题：${title}\n已解除固定，自动命名恢复。`
+        : `新标题：${title}`;
+    case 'kept':
+      return wasPinned
+        ? `已重新生成，模型保留原标题：${title}\n已解除固定，自动命名恢复。`
+        : `已重新生成，模型保留原标题：${title}\n如需改写，用 /title pin <完整标题>。`;
+    case 'fallback':
+      return `已回退为内置标题：${title}`;
+    case 'replaced':
+      return `标题已被改为：${title}，本次结果未保留`;
+    default:
+      return '标题未变：还没有你的消息。\n发一条消息后再试；要立刻改名，用 /title pin <完整标题>。';
   }
-  return {
-    kind: 'success',
-    text: wasPinned
-      ? `新标题：${title.title}\n已解除固定，自动命名恢复。`
-      : `新标题：${title.title}`,
-  };
 }

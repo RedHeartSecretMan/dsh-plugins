@@ -11,20 +11,29 @@
  */
 
 /**
- * Normalize the title source into the three states a person can act on.
+ * Normalize the title source into the states a person can act on.
+ *
+ * `pinned` keeps the Host's rule (a user-sourced title is pinned). `preset`
+ * narrows that rule using log order: a user-sourced title written before the
+ * session's first human message was not pinned by the user — a scheduled task
+ * or another external owner preset it.
  *
  * @param current - Current title record, when the session has one.
+ * @param presetFacts - Preset evidence from the projection or a cold event scan.
  * @returns Title description with an empty value when no title exists.
  */
-function describeCurrentTitle(current) {
+function describeCurrentTitle(current, presetFacts) {
   if (current === undefined || current === null) {
-    return { value: undefined, source: undefined, pinned: false, citedSeqs: [] };
+    return { value: undefined, source: undefined, pinned: false, preset: false, citedSeqs: [] };
   }
   const kind = current.source?.kind;
+  const isPreset = kind === 'user' && presetFacts?.preset === true;
   return {
     value: current.title,
     source: kind,
     pinned: kind === 'user',
+    preset: isPreset,
+    ...(isPreset ? { presetKind: presetFacts.schedule === true ? 'schedule' : 'external' } : {}),
     citedSeqs: Array.isArray(current.messageSeqs) ? [...current.messageSeqs] : [],
     ...(Number.isFinite(current.updatedAt) ? { updatedAt: current.updatedAt } : {}),
   };
@@ -85,13 +94,14 @@ function describeLastFailure(records, sessionId, { current, lastSuccessAt } = {}
  * @param input - Everything known about this session's title.
  * @param input.config - Resolved plugin config supplying the built-in rules.
  * @param input.current - Current title record, when one exists.
+ * @param input.preset - Preset evidence `{ preset, schedule }`, when available.
  * @param input.guidance - Instruction reader result, when guidance was read.
  * @param input.probe - Role probe verdict, when one was settled.
  * @param input.records - Structured diagnostics for this session.
  * @param input.lastSuccessAt - Timestamp of the latest successful model evaluation for this session.
  * @returns Snapshot separating built-in rules, supplements, title and failures.
  */
-export function describeTitleState({ config, current, guidance, probe, records, sessionId, lastSuccessAt } = {}) {
+export function describeTitleState({ config, current, preset, guidance, probe, records, sessionId, lastSuccessAt } = {}) {
   const supplemental = describeSupplemental(guidance);
   return {
     builtin: {
@@ -106,7 +116,7 @@ export function describeTitleState({ config, current, guidance, probe, records, 
     },
     supplemental: { count: supplemental.count, sources: supplemental.sources },
     summary: supplemental.summary,
-    title: describeCurrentTitle(current),
+    title: describeCurrentTitle(current, preset),
     lastFailure: describeLastFailure(records, sessionId, { current, lastSuccessAt }),
     probe: probe === undefined || probe === null ? null : { verdict: probe.verdict, checkedAt: probe.checkedAt },
   };

@@ -50,14 +50,15 @@ test('same pinned title is idempotent but still confirms persistence', async () 
 test('refresh is caller-owned and confirms persistence of the regenerated snapshot', async () => {
   const f = fixture(); const registered = new Map();
   f.ctx.tools.register = tool => registered.set(tool.name, tool);
+  const before = { title: 'old', source: { kind: 'user' }, eventSeq: 11 };
   const accepted = { title: 'generated', source: { kind: 'provider' }, eventSeq: 12 };
   registerRenameTool(f.ctx, async (session, signal) => {
     assert.equal(session, f.session); assert.equal(signal, f.exec.signal);
     f.ctx.sessionTitle.get = () => accepted;
-    return accepted;
+    return { before, after: accepted, outcome: 'regenerated' };
   });
   const tool = registered.get('refresh_current_session_title');
-  assert.deepEqual(await tool.execute({}, f.exec), { title: 'generated', persisted: true });
+  assert.deepEqual(await tool.execute({}, f.exec), { title: 'generated', persisted: true, outcome: 'regenerated' });
   assert.equal(f.flushes, 1);
   await assert.rejects(tool.execute({ sessionId: 'other' }, f.exec));
   await assert.rejects(tool.execute({}, {}));
@@ -65,8 +66,19 @@ test('refresh is caller-owned and confirms persistence of the regenerated snapsh
 test('refresh with no eligible input cannot claim success', async () => {
   const f = fixture(); let refreshTool;
   f.ctx.tools.register = value => { if (value.name === 'refresh_current_session_title') refreshTool = value; };
-  registerRenameTool(f.ctx, async () => undefined);
-  await assert.rejects(refreshTool.execute({}, f.exec), /No eligible/);
+  const title = { title: '任务预设标题', source: { kind: 'user' }, eventSeq: 3 };
+  registerRenameTool(f.ctx, async () => ({ before: title, after: title, outcome: 'skipped', reason: 'no-eligible-input' }));
+  assert.deepEqual(await refreshTool.execute({}, f.exec), { title: '任务预设标题', persisted: false, outcome: 'skipped' });
+  assert.equal(f.flushes, 0);
+  assert.match(refreshTool.output.render({}, { title: '任务预设标题', outcome: 'skipped' })[0].text, /not regenerated/);
+});
+test('a replaced refresh reports the winning title and persists nothing', async () => {
+  const f = fixture(); let refreshTool;
+  f.ctx.tools.register = value => { if (value.name === 'refresh_current_session_title') refreshTool = value; };
+  const before = { title: '旧标题', source: { kind: 'provider' }, eventSeq: 4 };
+  const after = { title: '别处改的标题', source: { kind: 'user' }, eventSeq: 6 };
+  registerRenameTool(f.ctx, async () => ({ before, after, outcome: 'replaced' }));
+  assert.deepEqual(await refreshTool.execute({}, f.exec), { title: '别处改的标题', persisted: false, outcome: 'replaced' });
   assert.equal(f.flushes, 0);
 });
 

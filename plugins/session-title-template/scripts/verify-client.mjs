@@ -535,6 +535,33 @@ check('viewing status prefers the read-only HTTP route so no command event mutat
   }
 });
 
+check('status dialog distinguishes a scheduled preset from a manual pin', async () => {
+  const sampleSnapshot = {
+    summary: '内置规则',
+    builtin: { template: '[{date}][{type}] {topic}', dateFormat: 'MMDD', timezone: 'Asia/Shanghai', types: ['运维'], topicMinChars: 8, topicMaxChars: 20 },
+    supplemental: { count: 0, sources: [] },
+    title: { value: '运行 Everythings 异步知识园丁', source: 'user', pinned: true, preset: true, presetKind: 'schedule' },
+    lastFailure: null,
+    probe: null,
+  };
+  const { exported } = await loadClient({
+    fetch: async () => ({ ok: true, status: 200, json: async () => ({ snapshot: sampleSnapshot, text: 'unused' }) }),
+  });
+  const { ctx, registrations, menus } = createContext();
+  exported.apply(ctx);
+  const overlay = registrations.find(entry => entry.options.name === 'shell.overlay');
+  const [group] = menus[0].resolve({ sessionId: 'S1', displayTitle: sampleSnapshot.title.value }, new AbortController().signal);
+  await group.children.find(child => child.id === 'title.status').run();
+  const text = textOf(expand(overlay.component({})));
+  if (!text.includes('dialog.badge.presetSchedule') || !text.includes('dialog.pinState.preset')) {
+    throw new Error(`preset status dialog must use preset badge and state, got: ${text}`);
+  }
+  if (!text.includes('dialog.material') || !text.includes('dialog.materialValue')) {
+    throw new Error(`status dialog must state the naming material rule, got: ${text}`);
+  }
+  if (text.includes('dialog.badge.pinned')) throw new Error('a scheduled preset must not render the manual-pin badge');
+});
+
 check('structured snapshot renders purely in English under the en locale with no Chinese bleed-through', async () => {
   const sampleSnapshot = {
     summary: '内置规则 + 1 个补充来源',
@@ -667,6 +694,23 @@ check('Auto-generate prefers the silent POST refresh route and surfaces detailed
     throw new Error(`expected direct error notice for 409 no-eligible-message, got: ${JSON.stringify(lastNotice)}`);
   }
   if (commandCalls !== 0) throw new Error('structured 409 from refresh route must not fall back to /title refresh');
+});
+
+check('Auto-generate command fallback keeps a skipped result neutral', async () => {
+  const { exported } = await loadClient();
+  const { ctx, menus, notices } = createContext();
+  ctx.remote = {
+    commands: {
+      execute: async () => ({ ok: true, value: { result: { kind: 'success', text: '标题未变：还没有你的消息。\n发一条消息后再试。' } } }),
+    },
+  };
+  exported.apply(ctx);
+  const [group] = menus[0].resolve({ sessionId: 'S1', displayTitle: '任务名' }, new AbortController().signal);
+  await group.children.find(child => child.id === 'title.auto').run();
+  const notice = notices.at(-1);
+  if (notice.success !== false || !notice.text.includes('标题未变')) {
+    throw new Error(`command fallback must keep a skipped result neutral, got: ${JSON.stringify(notice)}`);
+  }
 });
 
 check('Pin current disables when already pinned or when the session has no title yet', async () => {
@@ -1296,6 +1340,58 @@ check('plugin detail YAML editor stays read-only when profile has no configEdito
   const save = findElement(tree, node => node.type === 'button' && textOf(node).includes('yaml.save'))[0];
   if (save?.props.disabled !== true) throw new Error('read-only YAML editor must disable Save YAML');
   unmount();
+});
+
+
+check('hover distinguishes scheduled presets from manual pins', async () => {
+  const { exported } = await loadClient();
+  const { ctx, registrations } = createContext();
+  exported.apply(ctx);
+  const hover = registrations.find(entry => entry.options.name === 'sidebar.session.row.hover');
+
+  const scheduled = render(hover, {
+    useSessions: selector => selector({
+      byId: { S1: { displayTitle: 'x', projectionValues: { sessionTitleState: { title: 'x', source: 'user', pinned: true, preset: true, schedule: true } } } },
+    }),
+  });
+  const scheduledText = textOf(scheduled);
+  if (!scheduledText.includes('hover.presetSchedule') || !scheduledText.includes('hover.presetNote')) {
+    throw new Error(`scheduled preset hover must say preset, got: ${scheduledText}`);
+  }
+  if (scheduledText.includes('hover.pinned')) throw new Error('a scheduled preset must not read as a manual pin');
+
+  const external = render(hover, {
+    useSessions: selector => selector({
+      byId: { S1: { displayTitle: 'x', projectionValues: { sessionTitleState: { title: 'x', source: 'user', pinned: true, preset: true, schedule: false } } } },
+    }),
+  });
+  if (!textOf(external).includes('hover.presetExternal')) throw new Error('an external preset hover must say external preset');
+});
+
+check('Auto-generate reports each refresh outcome with its own truthful notice', async () => {
+  let body = { outcome: 'regenerated', title: '新标题', source: 'provider' };
+  const { exported } = await loadClient({
+    fetch: async () => ({ ok: true, status: 200, json: async () => body }),
+  });
+  const { ctx, menus, notices } = createContext();
+  ctx.remote = { commands: { execute: async () => ({ ok: true, value: { result: { kind: 'success', text: '' } } }) } };
+  exported.apply(ctx);
+  const [group] = menus[0].resolve({ sessionId: 'S1', displayTitle: '旧标题' }, new AbortController().signal);
+  const run = () => group.children.find(child => child.id === 'title.auto').run();
+  const expectNotice = async (next, success, key) => {
+    body = next;
+    await run();
+    const notice = notices.at(-1);
+    if (notice.success !== success || !notice.text.includes(key)) {
+      throw new Error(`expected ${key} success=${success}, got: ${JSON.stringify(notice)}`);
+    }
+  };
+
+  await expectNotice({ outcome: 'regenerated', title: '新标题' }, true, 'menu.autoDone');
+  await expectNotice({ outcome: 'kept', title: '标题' }, true, 'menu.autoKept');
+  await expectNotice({ outcome: 'skipped', code: 'no-eligible-message' }, false, 'menu.autoSkipped');
+  await expectNotice({ outcome: 'fallback', title: '回退标题' }, false, 'menu.autoFallback');
+  await expectNotice({ outcome: 'replaced', current: '别处改的标题' }, false, 'menu.autoReplaced');
 });
 
 let failed = 0;
