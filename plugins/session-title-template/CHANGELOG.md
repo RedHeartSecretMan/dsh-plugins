@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.2.2 — 2026-12-06
+
+- Judge every explicit refresh by what it actually changed. `lib/refresh-outcome.js` compares the title snapshots before and after the Host call and reports one of `regenerated` / `kept` / `fallback` / `skipped` / `replaced`; `lib/refresh.js` is the single wrapper shared by `/title refresh`, the sidebar route and `refresh_current_session_title`, so the previous three independent wrappers can no longer disagree.
+- Stop reporting a Host no-op as success. A session whose title was preset by a scheduled task has no eligible human message, so the Host returns the existing title without appending an event; the plugin now reports `标题未变：还没有你的消息` instead of `新标题：…` plus `已解除固定，自动命名恢复。`, and the model-facing tool reports `not regenerated` with `persisted: false`.
+- Give each outcome its own copy. Toast: 已更新 / 已重新生成，模型保留原标题 / 标题未变：还没有你的消息 / 已回退为内置标题 / 标题已被改为. Command body adds the next step only for skipped. The tool render states the outcome in one English sentence. Only `regenerated` and `kept` use the success tone or release a pin; only a thrown failure fills a command chip red.
+- Answer every refresh outcome with HTTP 200 and an `outcome` field. `skipped` and `replaced` deliberately omit `title` and keep `code: no-eligible-message` / `title-changed` so an older Client falls through to its existing error branch rather than treating the unchanged title as a fresh success. Only exceptions remain 5xx.
+- Tell scheduled presets apart from manual pins. The `sessionTitleState` projection (stateVersion 2) now folds `preset` and `schedule`: a user-sourced title that predates the session's first human message is a preset, not a manual pin. Hover card and status dialog say 定时任务预设 / 外部预设 and never 手动固定 for those titles; a later manual pin or automatic title clears the flag.
+- State the naming material in the status view: `命名素材    仅你发出的消息（助理回复与定时提醒不计入）`, so the reason a scheduled session cannot regenerate is documented where users look for rules instead of repeated in every toast.
+- Tests: 404 unit tests plus 36 Client checks; new `test/refresh-outcome.test.js`, `test/refresh.test.js`, and projection/command/tool/route cases for all five outcomes and both preset kinds.
+
 ## 0.2.1 — 2026-11-27
 
 > Keeps a patch number while carrying two breaking changes (`fallbackRoute` moved, `/title auto` removed) — deliberate for a single-user 0.x plugin under active iteration where both changes were reviewed and accepted together, leaving `0.3.0` for the next functional batch.

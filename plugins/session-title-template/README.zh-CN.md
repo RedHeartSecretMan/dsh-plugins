@@ -14,10 +14,10 @@
 
 需要 Node.js 22 或更新版本；在 DSH `0.2.1-rc.3`、`0.2.2-rc.1`、`0.2.2-rc.2` 与 `0.2.3-alpha.2` 的真实 SessionStore、标题服务和 Cordis 生命周期上验证过。声明支持 `>=0.2.1-rc.3 <0.6.0`，不对更高版本的内部接口作保证。
 
-包名为 `@redheartsecretman/session-title-template`，当前版本为 `0.2.1`。在插件管理中通过 `install_bundle` 安装 [Release 压缩包](https://github.com/RedHeartSecretMan/dsh-plugins/releases/download/session-title-template-v0.2.1/session-title-template-0.2.1.tgz)，或使用 CLI：
+包名为 `@redheartsecretman/session-title-template`，当前版本为 `0.2.2`。在插件管理中通过 `install_bundle` 安装 [Release 压缩包](https://github.com/RedHeartSecretMan/dsh-plugins/releases/download/session-title-template-v0.2.2/session-title-template-0.2.2.tgz)，或使用 CLI：
 
 ```sh
-dsh plugin --profile <profile> add https://github.com/RedHeartSecretMan/dsh-plugins/releases/download/session-title-template-v0.2.1/session-title-template-0.2.1.tgz
+dsh plugin --profile <profile> add https://github.com/RedHeartSecretMan/dsh-plugins/releases/download/session-title-template-v0.2.2/session-title-template-0.2.2.tgz
 ```
 
 也可以从仓库目录安装：
@@ -116,7 +116,7 @@ AGENTS 规则可以影响主题措辞和暂定标题细化，但不能覆盖配�
 
 处理 DSH 的 `text-delta`、`block-end` 和终止 `finish` 事件。只有正常 `stop` 结果可以采纳；错误、取消、词元截断和工具调用中的部分文本不会成为标题。调用或解析失败时先在同一轮里试下一个备用路由，全部失败后按 `retryAttempts` 退避重试整组路由；仍失败则由 DSH 保留现有标题或其内置回退。输入预算不足属于确定性失败，不重试。诊断日志记 `title-call-failed route=<provider>/<model> attempt=<n>/<总数> <错误码>: <失败类别>`，不写入原始错误文本。没有模型路由时可以从首条消息生成本地回退。
 
-DSH 会阻止普通自动请求覆盖手动标题。界面的**显式刷新**有意解除这个固定状态。历史回填即使指定了 `retitle` 也跳过手动标题。辅助模型请求记录到 DSH 内置的 `session/title-llm-request` 事件；诊断日志只记录路由、尝试轮次、provider 错误码和有界的本地失败类别，不写入标题、提示词、响应或原始错误文本。
+DSH 会阻止普通自动请求覆盖手动标题。界面的**显式刷新**在模型接受新标题时解除这个固定状态。显式刷新的结果按刷新前后两份标题快照判定：只有新增的 provider 标题事件才会报告「已更新」或「已解除固定」；没有可用的人类消息时报告「标题未变：还没有你的消息」，绝不把宿主退回的旧标题当成成功。定时任务用 `rename()` 预设的标题会在状态视图与悬浮卡片中显示为「定时任务预设」，与用户手动固定区分。历史回填即使指定了 `retitle` 也跳过用户标题。辅助模型请求记录到 DSH 内置的 `session/title-llm-request` 事件；诊断日志只记录路由、尝试轮次、provider 错误码和有界的本地失败类别，不写入标题、提示词、响应或原始错误文本。
 
 ## 侧栏 UI 与 `/title` 命令
 
@@ -124,14 +124,14 @@ DSH 会阻止普通自动请求覆盖手动标题。界面的**显式刷新**有
 
 本包同时交付 Web Client 半边（`client.js`）与会话内 `/title` 命令：
 
-- **行尾图标与悬停卡片**：基于 Host 注册的 `sessionTitleState` 投影，在会话行尾与悬停卡片中统一以星芒图标家族展示三种状态——自由星芒（自动生成）、四角框定星芒（手动固定，区别于置顶会话的图钉）、虚线圈星芒（临时回退）。
+- **行尾图标与悬停卡片**：基于 Host 注册的 `sessionTitleState` 投影，在会话行尾与悬停卡片中统一以星芒图标家族展示标题归属——自由星芒（自动生成）、四角框定星芒（手动固定或任务预设，区别于置顶会话的图钉）、虚线圈星芒（临时回退）；预设标题按会话日志判定，早于首条个人消息的 user 标题显示为「定时任务预设」或「外部预设」，不再误称「手动固定」。
 - **「会话标题 ›」右键子菜单**：
-  - **自动生成**：对已打开会话强制重新生成并解除手动固定；优先走 owner 鉴权的 `POST /session-title-template/refresh` 路由（Host 未重载前自动回落到 `/title refresh`），带进行中提示与防重入，不向对话记录追加命令块。
+  - **自动生成**：对已打开会话强制重新生成，并在模型接受新标题时解除手动固定；优先走 owner 鉴权的 `POST /session-title-template/refresh` 路由（Host 未重载前自动回落到 `/title refresh`），带进行中提示与防重入，不向对话记录追加命令块。提示按真实结果区分：已更新、模型保留原标题、标题未变（还没有你的消息）、回退为内置标题、标题已被其他操作改为；只有前两种显示成功。
   - **固定当前**：通过 `ctx.sessions.using(..., ref => ref.binding.session.rename(...))` 固定当前标题，冷会话也会自动恢复并落盘；标题已固定或尚无标题时自动禁用。
   - **查看状态**：打开与当前界面语言一致的 `shell.overlay` 模态框，展示当前标题与状态徽章、未恢复的最近失败与建议、内置规则、`AGENTS.md` 补充来源清单及探针结论；通过 owner 鉴权的只读 `GET /session-title-template/status` 路由同时支持活会话与冷会话，不恢复冷会话 Agent，也不修改会话日志。
   - **命名设置**：打开 4-Tab 图形配置弹窗——**格式**（实时标题预览，下分「标题」与「日期」两张卡片，覆盖 `template`、标题语言、主题长度、中英间距、形式与时区）、**类型**（下分「策略」与可折叠「词表」两张卡片：策略维护 `fallbackType` 与 `fallbackTruncation`；词表按行维护类型名称、分类说明、临时开关与各自的细化次数，并可恢复默认词表）、**模型**（合并为「标题生成」单卡片，基于 `ctx.llm` 自动发现的下拉菜单 + 手动输入入口，依次配置主代理、子代理 `subagentRoute` 与兜底 `fallbackRoute`）、**行为**（下分「常规参数」与可折叠「高级参数」，涵盖 AGENTS.md 补充规则开关与读取上限、端点探针、历史补全及 `maxInputBytes` / `maxOutputTokens` / `timeoutMs` / `retryAttempts` / `retryDelayMs`）。
 - **插件详情页 YAML 编辑器**（`plugins.bundle.config`）：在 DSH「插件管理」中点开「会话标题模板」详情页，即可面向开发者直接编辑本插件完整的 `config` YAML（含 `backfill.retitle`），支持一键展开完整默认配置、保存前校验 YAML 语法与配置 schema、一键恢复默认配置。两处设置入口均通过 owner 鉴权的 `GET`/`POST /session-title-template/settings` 路由经 Harness 配置编辑器原子写盘，保留 profile patch 中的注释、其他插件配置与 `!!js` 表达式；保存仅重载本插件（取消进行中的标题请求），未改动时不写盘，只读 profile 或被上层覆盖的配置会明确提示。
-- **`/title` 命令**：在任意活会话中可直接输入 `/title`（或 `/title status`）查看、`/title refresh` 重新生成并解除固定、`/title pin [标题]` 固定当前标题（带标题则同时改名）。
+- **`/title` 命令**：在任意活会话中可直接输入 `/title`（或 `/title status`）查看、`/title pin [标题]` 固定当前标题（带标题则同时改名）。`/title refresh` 按真实结果输出：新标题（并解除手动固定）、已重新生成但文字未变、还没有你的消息所以标题未变、回退为内置标题、标题已被其他操作改为。
 
 ## 明确改名与重新生成
 
@@ -140,10 +140,10 @@ Host 在工具服务可用时向所有 agent preset 注册三个默认排他执�
 | 工具 | 参数 | 行为 |
 |---|---|---|
 | `rename_current_session` | `title` | 调用正式 `sessionTitle.rename()`，取消在飞自动生成并固定标题 |
-| `refresh_current_session_title` | 无 | 明确绕过自动稳定性保护，调用正式 `sessionTitle.refresh()` 重新生成；有意解除手动固定 |
+| `refresh_current_session_title` | 无 | 明确绕过自动稳定性保护，调用正式 `sessionTitle.refresh()` 重新生成；输出 `outcome` 与 `persisted`，skipped/replaced 为 false，不报告已保存 |
 | `describe_current_session_title` | 无 | 只读：返回内置规则、补充来源数量与清单、当前标题来源与固定状态、最近失败类别、探针结论 |
 
-目标只从 `execution.agent.session` 取得，不接受会话 id；拒绝无 agent、非 live session 和多余字段。两个写工具（rename 与 refresh）在 flush 成功并读回核对后报告已保存；只读的 `describe_current_session_title` 不写盘。落盘失败会明确说明内存可能已改变；同一个已固定标题的改名重试不重复写事件。工具走 Harness 正常执行策略，不声明只读或绕过权限。
+目标只从 `execution.agent.session` 取得，不接受会话 id；拒绝无 agent、非 live session 和多余字段。两个写工具（rename 与 refresh）只有在实际写入时才 flush 并读回核对后报告已保存；只读的 `describe_current_session_title` 不写盘。落盘失败会明确说明内存可能已改变；同一个已固定标题的改名重试不重复写事件。工具走 Harness 正常执行策略，不声明只读或绕过权限。
 
 当前已验证的 Harness provider 请求不包含自动/手动刷新原因，所以不根据事件序号或用户文字猜测意图。**需要强制重新生成时使用「会话标题 › 自动生成」、`/title refresh` 或 `refresh_current_session_title`**；内置 GUI refresh 仍可能被已总结标题的自动稳定性保护保留。首次/回退标题恢复不受此限制。后续 SDK 若提供明确触发原因，应再接入内置刷新。
 
