@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.2.3 — 2026-12-09
+
+- Make the role probe usable on reasoning routes. The probe demanded one exact token but capped the request at 32 output tokens; reasoning models spent that budget before replying, so the probe reported `unknown` instead of `unsupported`. It now starts at 512 output tokens and escalates through 512 → 1024 → 2048 only when the finish reason proves the budget was exhausted; transport trouble remains inconclusive.
+- Add an explicit **forceRoleless** switch (`false` by default). When enabled, every title request folds the system prompt into the user message and omits `system`, so the Harness cannot emit a `developer` message. This is an opt-in delivery mode, not an automatic recovery path; the role probe remains observation-only. The existing `session/title-llm-request` event is skipped for roleless requests because their user message deliberately differs from `messageSeqs`.
+- Expose the `forceRoleless` switch in the Behavior tab and YAML.
+- Keep the session log valid. The built-in `session/title-llm-request` event requires its user message to represent `messageSeqs` byte-for-byte; a roleless request deliberately changes that message, so it is recorded as a bounded diagnostic (`title-call-roleless`) instead of a misleading replay event.
+- Tests: 409 unit tests plus 36 Client checks; new cases cover the probe budget ladder, explicit roleless delivery, and the unchanged fallback path when roleless is off.
+
 ## 0.2.2 — 2026-12-06
 
 - Judge every explicit refresh by what it actually changed. `lib/refresh-outcome.js` compares the title snapshots before and after the Host call and reports one of `regenerated` / `kept` / `fallback` / `skipped` / `replaced`; `lib/refresh.js` is the single wrapper shared by `/title refresh`, the sidebar route and `refresh_current_session_title`, so the previous three independent wrappers can no longer disagree.

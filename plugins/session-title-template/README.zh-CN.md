@@ -14,10 +14,10 @@
 
 需要 Node.js 22 或更新版本；在 DSH `0.2.1-rc.3`、`0.2.2-rc.1`、`0.2.2-rc.2` 与 `0.2.3-alpha.2` 的真实 SessionStore、标题服务和 Cordis 生命周期上验证过。声明支持 `>=0.2.1-rc.3 <0.6.0`，不对更高版本的内部接口作保证。
 
-包名为 `@redheartsecretman/session-title-template`，当前版本为 `0.2.2`。在插件管理中通过 `install_bundle` 安装 [Release 压缩包](https://github.com/RedHeartSecretMan/dsh-plugins/releases/download/session-title-template-v0.2.2/session-title-template-0.2.2.tgz)，或使用 CLI：
+包名为 `@redheartsecretman/session-title-template`，当前版本为 `0.2.3`。在插件管理中通过 `install_bundle` 安装 [Release 压缩包](https://github.com/RedHeartSecretMan/dsh-plugins/releases/download/session-title-template-v0.2.3/session-title-template-0.2.3.tgz)，或使用 CLI：
 
 ```sh
-dsh plugin --profile <profile> add https://github.com/RedHeartSecretMan/dsh-plugins/releases/download/session-title-template-v0.2.2/session-title-template-0.2.2.tgz
+dsh plugin --profile <profile> add https://github.com/RedHeartSecretMan/dsh-plugins/releases/download/session-title-template-v0.2.3/session-title-template-0.2.3.tgz
 ```
 
 也可以从仓库目录安装：
@@ -57,7 +57,8 @@ dsh plugin --profile <profile> add /absolute/path/to/dsh-plugins/plugins/session
 | `timeoutMs` | `60000` | 每个候选路由的一次请求时限 |
 | `retryAttempts` | `3` | 包含首次尝试在内的总轮数（1 至 5）。每轮按顺序试遍所有已配置路由，轮与轮之间按 `retryDelayMs` 指数退避 |
 | `retryDelayMs` | `500` | 首轮之后的退避基准毫秒数（0 至 10000），第 n 轮等待 `retryDelayMs × 2^(n-1)`，上限 10 秒 |
-| `roleProbe.enabled` | `true` | 只读探测：确认该端点能否真正收到指令块，结果只写诊断日志，从不改写 profile 或切换路由 |
+| `roleProbe.enabled` | `true` | 只读探测：确认该端点能否真正收到指令块。探测从 512 个输出词元开始，仅在 `max-tokens` 证明预算耗尽时按 512 → 1024 → 2048 升级。结论只写日志，不改写 profile、不切换路由；端点丢弃角色时可启用 `forceRoleless` |
+| `forceRoleless` | `false` | 标题请求直接把指令放进 user 消息并省略 `system`，完全绕过 DSH 的 system/developer 角色，并且不启动角色探针。默认关闭；端点能正确接收角色时仍应使用普通模式 |
 | `maxProvisionalRefinements` | `4` | 已总结暂定标题仅在前 N 条合格消息内细化，**不是改写次数计数器**；可识别回退始终可重试 |
 | `agentsInstructions.enabled` | `true` | 读取适用的 AGENTS 命名片段并添加主代理命名协调；`false` 同时关闭两者 |
 | `agentsInstructions.maxBytes` | `4096` | 最终补充指导文本的 UTF-8 字节上限，必须是 `256` 至 `65536` 的整数 |
@@ -114,9 +115,9 @@ AGENTS 规则可以影响主题措辞和暂定标题细化，但不能覆盖配�
 
 ## 模型失败和标题归属
 
-处理 DSH 的 `text-delta`、`block-end` 和终止 `finish` 事件。只有正常 `stop` 结果可以采纳；错误、取消、词元截断和工具调用中的部分文本不会成为标题。调用或解析失败时先在同一轮里试下一个备用路由，全部失败后按 `retryAttempts` 退避重试整组路由；仍失败则由 DSH 保留现有标题或其内置回退。输入预算不足属于确定性失败，不重试。诊断日志记 `title-call-failed route=<provider>/<model> attempt=<n>/<总数> <错误码>: <失败类别>`，不写入原始错误文本。没有模型路由时可以从首条消息生成本地回退。
+处理 DSH 的 `text-delta`、`block-end` 和终止 `finish` 事件。只有正常 `stop` 结果可以采纳；错误、取消、词元截断和工具调用中的部分文本不会成为标题。调用或解析失败时先在同一轮里试下一个备用路由，全部失败后按 `retryAttempts` 退避重试整组路由；仍失败则由 DSH 保留现有标题或其内置回退。设置 `forceRoleless: true` 后，标题请求改为把指令放进 user 消息；该投递方式只写有界诊断，不记录为可重放的标题请求。角色探针保持只读：结论只写日志，不会静默切换路由。输入预算不足属于确定性失败，不重试。诊断日志记 `title-call-failed route=<provider>/<model> attempt=<n>/<总数> <错误码>: <失败类别>`，不写入原始错误文本。没有模型路由时可以从首条消息生成本地回退。
 
-DSH 会阻止普通自动请求覆盖手动标题。界面的**显式刷新**在模型接受新标题时解除这个固定状态。显式刷新的结果按刷新前后两份标题快照判定：只有新增的 provider 标题事件才会报告「已更新」或「已解除固定」；没有可用的人类消息时报告「标题未变：还没有你的消息」，绝不把宿主退回的旧标题当成成功。定时任务用 `rename()` 预设的标题会在状态视图与悬浮卡片中显示为「定时任务预设」，与用户手动固定区分。历史回填即使指定了 `retitle` 也跳过用户标题。辅助模型请求记录到 DSH 内置的 `session/title-llm-request` 事件；诊断日志只记录路由、尝试轮次、provider 错误码和有界的本地失败类别，不写入标题、提示词、响应或原始错误文本。
+DSH 会阻止普通自动请求覆盖手动标题。界面的**显式刷新**在模型接受新标题时解除这个固定状态。显式刷新的结果按刷新前后两份标题快照判定：只有新增的 provider 标题事件才会报告「已更新」或「已解除固定」；没有可用的人类消息时报告「标题未变：还没有你的消息」，绝不把宿主退回的旧标题当成成功。定时任务用 `rename()` 预设的标题会在状态视图与悬浮卡片中显示为「定时任务预设」，与用户手动固定区分。历史回填即使指定了 `retitle` 也跳过用户标题。普通辅助模型请求记录到 DSH 内置的 `session/title-llm-request` 事件；roleless 请求故意不记录，因为其 user 消息不再与 `messageSeqs` 对应。诊断日志只记录路由、尝试轮次、provider 错误码和有界的本地失败类别，不写入标题、提示词、响应或原始错误文本。
 
 ## 侧栏 UI 与 `/title` 命令
 

@@ -1,6 +1,6 @@
 {
   "name": "@redheartsecretman/session-title-template",
-  "version": "0.2.2",
+  "version": "0.2.3",
   "description": "Template-shaped session titles for DeepSeek Harness: a fixed [date][type] topic format with a controlled type vocabulary, CJK spacing, optional backfill, and a sidebar UI for status and manual control.",
   "keywords": [
     "dsh",

@@ -8,10 +8,10 @@ A configurable `[date][type] topic` title provider for [DeepSeek Harness](https:
 
 Requires Node.js 22+. Tested against the installed DSH `0.2.1-rc.3`, `0.2.2-rc.1`, `0.2.2-rc.2` and `0.2.3-alpha.2` services; declared compatibility is `>=0.2.1-rc.3 <0.6.0`.
 
-The package is `@redheartsecretman/session-title-template`, version `0.2.2`. Install the [Release archive](https://github.com/RedHeartSecretMan/dsh-plugins/releases/download/session-title-template-v0.2.2/session-title-template-0.2.2.tgz) through the plugin manager (`install_bundle`) or the CLI:
+The package is `@redheartsecretman/session-title-template`, version `0.2.3`. Install the [Release archive](https://github.com/RedHeartSecretMan/dsh-plugins/releases/download/session-title-template-v0.2.3/session-title-template-0.2.3.tgz) through the plugin manager (`install_bundle`) or the CLI:
 
 ```sh
-dsh plugin --profile <profile> add https://github.com/RedHeartSecretMan/dsh-plugins/releases/download/session-title-template-v0.2.2/session-title-template-0.2.2.tgz
+dsh plugin --profile <profile> add https://github.com/RedHeartSecretMan/dsh-plugins/releases/download/session-title-template-v0.2.3/session-title-template-0.2.3.tgz
 ```
 
 To install from a checkout instead:
@@ -51,7 +51,8 @@ Override `id: session-title-template` in your profile's user patch. The whole `c
 | `timeoutMs` | `60000` | Deadline for one candidate-route attempt |
 | `retryAttempts` | `3` | Total rounds including the first attempt (1–5). Each round walks every configured route in order; rounds back off by `retryDelayMs` |
 | `retryDelayMs` | `500` | Backoff base in milliseconds after the first round (0–10000); round n waits `retryDelayMs × 2^(n-1)`, capped at 10 s |
-| `roleProbe.enabled` | `true` | Observation-only probe of whether the endpoint actually receives the instruction block; verdicts are logged and never rewrite the profile or switch routes |
+| `roleProbe.enabled` | `true` | Observation-only probe of whether the endpoint actually receives the instruction block. It starts at 512 output tokens and escalates through 512 → 1024 → 2048 only when a `max-tokens` finish proves the budget was exhausted. Verdicts are logged and never rewrite the profile or switch routes; enable `forceRoleless` when the endpoint drops the role |
+| `forceRoleless` | `false` | Deliver every title instruction in the user message and omit `system`; this bypasses the DSH system/developer role entirely and does not start the role probe. Opt-in, because normal delivery remains preferable when the endpoint honors the instruction role |
 | `maxProvisionalRefinements` | `4` | For summarized provisional titles, refine within the first N eligible messages; **not a rewrite counter**. Recognizable fallbacks remain retryable |
 | `agentsInstructions.enabled` | `true` | Read applicable AGENTS naming excerpts and add main-agent naming coordination; `false` disables both |
 | `agentsInstructions.maxBytes` | `4096` | Final supplemental guidance UTF-8 byte limit; integer from `256` to `65536` |
@@ -106,9 +107,9 @@ AGENTS guidance may influence topic wording and provisional refinement. The conf
 
 ## Model errors and ownership
 
-The provider handles `text-delta`, completed `block-end` text and terminal `finish` events. Only a normal `stop` result can be accepted. Error, cancellation, truncation and tool-call partial output never become titles. Failed calls or parsing try every configured route in one round, then retry the route set with bounded exponential backoff before Harness retains the current title or its built-in fallback. With no available route, a local title can be derived from the first message.
+The provider handles `text-delta`, completed `block-end` text and terminal `finish` events. Only a normal `stop` result can be accepted. Error, cancellation, truncation and tool-call partial output never become titles. Failed calls or parsing try every configured route in one round, then retry the route set with bounded exponential backoff before Harness retains the current title or its built-in fallback. Set `forceRoleless: true` to deliver title instructions in the user turn instead; that delivery records only bounded diagnostics and is not recorded as a replayable title request. The role probe remains observation-only: its verdict is logged but does not silently switch routes. With no available route, a local title can be derived from the first message.
 
-Harness suppresses automatic updates to user-pinned titles. An **explicit UI refresh** unpins them when the provider accepts a new title, and its result is judged from the title snapshots before and after the call: only a newly appended provider title event may report “updated” or “unpinned”. With no eligible human message the plugin reports “title unchanged: no message from you yet” instead of presenting the Host’s returned old title as success. A title preset by a scheduled task through `rename()` is shown as a scheduled-task preset in the status view and hover card, no longer conflated with a manual pin. Backfill always skips user titles, even a configured retitle target. Auxiliary calls use the built-in `session/title-llm-request` record; diagnostic files contain only route, attempt, provider code and a bounded local failure category, never title, prompt, response or raw error text.
+Harness suppresses automatic updates to user-pinned titles. An **explicit UI refresh** unpins them when the provider accepts a new title, and its result is judged from the title snapshots before and after the call: only a newly appended provider title event may report “updated” or “unpinned”. With no eligible human message the plugin reports “title unchanged: no message from you yet” instead of presenting the Host’s returned old title as success. A title preset by a scheduled task through `rename()` is shown as a scheduled-task preset in the status view and hover card, no longer conflated with a manual pin. Backfill always skips user titles, even a configured retitle target. Normal auxiliary calls use the built-in `session/title-llm-request` record; roleless calls deliberately omit it because their user message no longer represents `messageSeqs`. Diagnostic files contain only route, attempt, provider code and a bounded local failure category, never title, prompt, response or raw error text.
 
 ## Sidebar UI and `/title` command
 
