@@ -49,7 +49,7 @@ export function resolveRoute(config, request, ctx) {
 
 /** Read only text blocks, and require a successful terminal outcome. */
 export async function titleCall({
-  ctx, config, request, route, system, input, messageSeqs, signal, providerId,
+  ctx, config, request, route, system, input, messageSeqs, signal, providerId, roleless = false,
 }) {
   const timeout = new AbortController();
   const timer = setTimeout(() => timeout.abort(new Error('session-title-template: title request timed out')), config.timeoutMs);
@@ -57,21 +57,38 @@ export async function titleCall({
   const combined = AbortSignal.any([signal, timeout.signal]);
   try {
     combined.throwIfAborted();
+    // The system prompt is part of every title request. Keep maxInputBytes
+    // governing the framed user input only; roleless delivery just moves the
+    // already-present instruction into the user turn.
     if (Buffer.byteLength(input, 'utf8') > config.maxInputBytes) throw new Error('session-title-template: input byte budget exceeded');
+    const promptInput = roleless ? `${system.trim()}\n\n${input}` : input;
     const call = await ctx.llm.prepareCall({ ...route, maxTokens: config.maxOutputTokens }, combined, (controls, model) => {
       const effort = model.reasoning?.efforts?.[0]?.id;
       return { ...controls, ...(effort === undefined ? {} : { reasoningEffort: effort }) };
     });
     // The session-format v4 restore validator requires this exact source kind on the
     // recorded request message; a provider-named kind makes the stored log unreadable.
-    const messages = [{ id: randomUUID(), role: 'user', content: [{ type: 'text', text: input }], source: { kind: 'dsh-session-title-llm' } }];
-    const options = { ...call.config, messages, system, sessionId: request.session.id, purpose: 'session-title', signal: combined };
+    const messages = [{ id: randomUUID(), role: 'user', content: [{ type: 'text', text: promptInput }], source: { kind: 'dsh-session-title-llm' } }];
+    const options = {
+      ...call.config,
+      messages,
+      ...(roleless ? {} : { system }),
+      sessionId: request.session.id,
+      purpose: 'session-title',
+      signal: combined,
+    };
     combined.throwIfAborted();
-    // Use the built-in event type and payload, so auxiliary requests remain replayable.
-    request.session.append('session/title-llm-request', {
-      titleProvider: providerId, messageSeqs, route, system, messages, maxTokens: config.maxOutputTokens,
-      ...(call.config.reasoningEffort === undefined ? {} : { reasoningEffort: call.config.reasoningEffort }),
-    });
+    // The built-in event requires its user message to represent messageSeqs
+    // byte-for-byte. Roleless delivery deliberately folds `system` into that
+    // message, so recording it as a title request would make the session log
+    // unreplayable. The caller records a bounded diagnostic instead.
+    if (!roleless) {
+      // Use the built-in event type and payload, so auxiliary requests remain replayable.
+      request.session.append('session/title-llm-request', {
+        titleProvider: providerId, messageSeqs, route, system, messages, maxTokens: config.maxOutputTokens,
+        ...(call.config.reasoningEffort === undefined ? {} : { reasoningEffort: call.config.reasoningEffort }),
+      });
+    }
     return await collectStreamText(call.stream(options), combined, { prefix: 'session-title-template' });
   } finally { clearTimeout(timer); }
 }

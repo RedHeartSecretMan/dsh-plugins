@@ -192,44 +192,63 @@ export async function callWithRetry({
   routes, prompt, messageSeqs, context, config, request, signal, deps,
 }) {
   const { ctx, state, roleProbe, providerId } = deps;
-  // Observation only: a probe never delays or fails a title.
-  for (const candidate of routes) void roleProbe.ensure(candidate, request).catch(() => {});
+  // Observation only: a probe never delays or fails a title. Roleless mode
+  // bypasses the system/developer channel entirely, so the probe would say
+  // nothing about the request that is actually sent.
+  if (config.roleProbe?.enabled !== false && config.forceRoleless !== true) {
+    for (const candidate of routes) void roleProbe.ensure(candidate, request).catch(() => {});
+  }
+
+  /** One model attempt and its parse, with the delivery mode explicit. */
+  const attempt = async (target, roleless) => {
+    const text = await titleCall({
+      ctx, config, request, route: target, system: prompt.system, input: prompt.input, messageSeqs, signal, providerId, roleless,
+    });
+    signal.throwIfAborted();
+    const parsed = parseModelTitle(text, context.options);
+    if (!parsed) throw new Error(MESSAGES.badFormat);
+    if (context.current?.source.kind === 'provider' && parsed.title === context.current.title) {
+      return { keep: true };
+    }
+    return { title: parsed.title, model: { provider: target.provider, model: target.model } };
+  };
+
   let failure;
   let abandoned = false;
   const skipRoutes = new Set();
-  for (let attempt = 1; attempt <= config.retryAttempts && !abandoned; attempt += 1) {
+  for (let attemptNumber = 1; attemptNumber <= config.retryAttempts && !abandoned; attemptNumber += 1) {
     for (const target of routes) {
       if (skipRoutes.has(target)) continue;
+      const routeLabel = `${target.provider}/${target.model}`;
+      const roleless = config.forceRoleless === true;
+      let lastError;
       try {
-        const text = await titleCall({
-          ctx, config, request, route: target, system: prompt.system, input: prompt.input, messageSeqs, signal, providerId,
-        });
-        signal.throwIfAborted();
-        const parsed = parseModelTitle(text, context.options);
-        if (!parsed) throw new Error(MESSAGES.badFormat);
-        if (context.current?.source.kind === 'provider' && parsed.title === context.current.title) {
-          return { keep: true };
+        const result = await attempt(target, roleless);
+        if (roleless) {
+          state.note(`title-call-roleless route=${routeLabel} result=ok`);
+          state.record({ kind: 'title-call-roleless', route: routeLabel, result: 'ok', sessionId: context.sessionId });
         }
-        return { title: parsed.title, model: { provider: target.provider, model: target.model } };
+        return result;
       } catch (error) {
         signal.throwIfAborted();
-        failure = error;
-        // Keep the cause: the category separates a route failure from an
-        // unusable reply, and it is what the status view reports.
-        const detail = describeTitleFailure(error, attempt, config.retryAttempts);
-        const routeLabel = `${target.provider}/${target.model}`;
-        state.note(`title-call-failed route=${routeLabel} ${detail.text}`);
-        state.record({ kind: 'title-call-failed', route: routeLabel, attempt, category: detail.category, sessionId: context.sessionId });
-        if (!isRetryableTitleFailure(error)) { abandoned = true; break; }
-        if (!isSameRouteRetryableTitleFailure(error)) skipRoutes.add(target);
+        lastError = error;
+        const detail = describeTitleFailure(error, attemptNumber, config.retryAttempts);
+        state.note(`title-call-failed route=${routeLabel}${roleless ? ' roleless' : ''} ${detail.text}`);
+        state.record({
+          kind: 'title-call-failed', route: routeLabel, attempt: attemptNumber,
+          category: detail.category, sessionId: context.sessionId, ...(roleless ? { roleless: true } : {}),
+        });
       }
+      failure = lastError;
+      if (!isRetryableTitleFailure(lastError)) { abandoned = true; break; }
+      if (!isSameRouteRetryableTitleFailure(lastError)) skipRoutes.add(target);
     }
-    if (abandoned || attempt >= config.retryAttempts) break;
+    if (abandoned || attemptNumber >= config.retryAttempts) break;
     // A fresh round gives a skipped route a new chance only when the whole set
     // failed; if every route was skipped, there is nothing left to try.
     if (skipRoutes.size >= routes.length) break;
     try {
-      await delay(Math.min(config.retryDelayMs * 2 ** (attempt - 1), 10_000), undefined, { signal });
+      await delay(Math.min(config.retryDelayMs * 2 ** (attemptNumber - 1), 10_000), undefined, { signal });
     } catch {
       signal.throwIfAborted();
     }

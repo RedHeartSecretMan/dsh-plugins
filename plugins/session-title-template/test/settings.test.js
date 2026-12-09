@@ -62,6 +62,7 @@ test('values and options describe every editable field from a resolved config', 
   assert.equal(values.fallbackModel, 'fb-m');
   assert.equal(values.backfill, true);
   assert.equal(values.roleProbe, true);
+  assert.equal(values.forceRoleless, false);
   assert.equal(values.agentsInstructionsMaxBytes, 8192);
   assert.equal(values.maxProvisionalRefinements, 6);
   assert.equal(values.maxInputBytes, 8192);
@@ -81,6 +82,7 @@ test('values and options describe every editable field from a resolved config', 
   assert.equal(defaults.subagentModel, '');
   assert.equal(defaults.fallbackProvider, '');
   assert.equal(defaults.fallbackModel, '');
+  assert.equal(defaults.forceRoleless, false);
 
   const opts = settingsOptions(config, [{ id: 'p', name: 'Provider P', models: [{ id: 'm', name: 'Model M' }] }]);
   assert.deepEqual(opts.languages, ['zh', 'en']);

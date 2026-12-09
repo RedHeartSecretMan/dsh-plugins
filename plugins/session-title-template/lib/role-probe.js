@@ -22,6 +22,14 @@ export const PROBE_TOKEN = 'PROBE_7F3A';
 /** Give up after this many inconclusive attempts so a flaky link cannot keep costing calls. */
 const MAX_UNKNOWN_ATTEMPTS = 3;
 
+/**
+ * The probe reply is one token, but reasoning-capable routes spend output budget
+ * before that token. Start with enough room for a short reasoning pass, then
+ * escalate only when the finish reason proves the budget was exhausted.
+ */
+export const PROBE_BUDGETS = Object.freeze([512, 1024, 2048]);
+export const PROBE_MAX_TOKENS = PROBE_BUDGETS[0];
+
 /** Cap the probe deadline even when the configured title timeout is generous. */
 const PROBE_TIMEOUT_CEILING_MS = 15_000;
 
@@ -93,32 +101,42 @@ export function createRoleProbe({ ctx, config, note, onVerdict, signal }) {
     const timer = setTimeout(() => timeout.abort(new Error('session-title-template: role probe timed out')), deadline);
     timer.unref?.();
     const combined = AbortSignal.any([signal, timeout.signal, ...(request?.signal ? [request.signal] : [])]);
+    const messages = [{
+      id: randomUUID(),
+      role: 'user',
+      content: [{ type: 'text', text: 'Follow the instruction above.' }],
+      source: { kind: 'dsh-session-title-llm' },
+    }];
     try {
       combined.throwIfAborted();
-      const call = await ctx.llm.prepareCall({ ...route, maxTokens: 32 }, combined, (controls, model) => {
-        const effort = model.reasoning?.efforts?.[0]?.id;
-        return { ...controls, ...(effort === undefined ? {} : { reasoningEffort: effort }) };
-      });
-      const messages = [{
-        id: randomUUID(),
-        role: 'user',
-        content: [{ type: 'text', text: 'Follow the instruction above.' }],
-        source: { kind: 'dsh-session-title-llm' },
-      }];
-      const options = {
-        ...call.config,
-        messages,
-        system: `Reply with exactly ${PROBE_TOKEN} and nothing else. Do not explain, translate or add punctuation.`,
-        sessionId: request?.session?.id,
-        purpose: 'session-title-role-probe',
-        signal: combined,
-      };
-      const reply = await collectStreamText(call.stream(options), combined, { prefix: 'session-title-template: probe' });
-      return isProbeMatch(reply) ? 'supported' : 'unsupported';
+      for (const budget of PROBE_BUDGETS) {
+        try {
+          const call = await ctx.llm.prepareCall({ ...route, maxTokens: budget }, combined, (controls, model) => {
+            const effort = model.reasoning?.efforts?.[0]?.id;
+            return { ...controls, ...(effort === undefined ? {} : { reasoningEffort: effort }) };
+          });
+          const options = {
+            ...call.config,
+            messages,
+            system: `Reply with exactly ${PROBE_TOKEN} and nothing else. Do not explain, translate or add punctuation.`,
+            sessionId: request?.session?.id,
+            purpose: 'session-title-role-probe',
+            signal: combined,
+          };
+          const reply = await collectStreamText(call.stream(options), combined, { prefix: 'session-title-template: probe' });
+          return isProbeMatch(reply) ? 'supported' : 'unsupported';
+        } catch (error) {
+          signal.throwIfAborted();
+          // A max-tokens finish proves the instruction may simply have spent the
+          // probe budget on reasoning; escalate once per configured budget.
+          if (/terminal finish \(max-tokens\)/u.test(String(error?.message ?? ''))) continue;
+          // Transport trouble says nothing about role support: keep undecided.
+          return 'unknown';
+        }
+      }
+      return 'unknown';
     } catch (error) {
       signal.throwIfAborted();
-      // Transport trouble says nothing about role support: keep the route undecided.
-      if (error?.name === 'AbortError' || timeout.signal.aborted || request?.signal?.aborted) return 'unknown';
       return 'unknown';
     } finally {
       clearTimeout(timer);

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { createRoleProbe, isProbeMatch, probeKey, PROBE_TOKEN } from '../lib/role-probe.js';
+import { createRoleProbe, isProbeMatch, probeKey, PROBE_BUDGETS, PROBE_MAX_TOKENS, PROBE_TOKEN } from '../lib/role-probe.js';
 
 const route = { provider: 'local', model: 'flash' };
 const other = { provider: 'local', model: 'big' };
@@ -10,11 +10,13 @@ const stop = () => ({ type: 'finish', reason: { kind: 'stop' } });
 function fixture({ behaviours = [PROBE_TOKEN], disabled = false } = {}) {
   const notes = [];
   const calls = [];
+  const configs = [];
   let index = 0;
   const controller = new AbortController();
   const ctx = {
     llm: {
       async prepareCall(config) {
+        configs.push(config);
         return { config, stream: options => this.stream(options) };
       },
       async *stream(options) {
@@ -22,6 +24,7 @@ function fixture({ behaviours = [PROBE_TOKEN], disabled = false } = {}) {
         index += 1;
         calls.push(options);
         if (behaviour instanceof Error) throw behaviour;
+        if (behaviour?.kind === 'max-tokens') { yield { type: 'finish', reason: { kind: 'max-tokens' } }; return; }
         yield { type: 'text-delta', index: 0, text: behaviour };
         yield stop();
       },
@@ -33,7 +36,7 @@ function fixture({ behaviours = [PROBE_TOKEN], disabled = false } = {}) {
     note: line => notes.push(line),
     signal: controller.signal,
   });
-  return { probe, notes, calls, controller, request: { session: { id: 'probe-session' } } };
+  return { probe, notes, calls, configs, controller, request: { session: { id: 'probe-session' } } };
 }
 
 test('the probe token is matched exactly, tolerating wrapping emphasis', () => {
@@ -49,6 +52,25 @@ test('the probe token is matched exactly, tolerating wrapping emphasis', () => {
 test('one route key combines provider and model', () => {
   assert.notEqual(probeKey(route), probeKey(other));
   assert.equal(probeKey({ provider: 'local' }), undefined);
+});
+
+test('the probe reserves enough output budget for a reasoning pass', async () => {
+  const f = fixture();
+  assert.equal(await f.probe.ensure(route, f.request), 'supported');
+  assert.equal(f.configs[0].maxTokens, PROBE_MAX_TOKENS);
+  assert.ok(PROBE_MAX_TOKENS >= 256, 'a one-token demand still needs room for reasoning tokens');
+});
+
+test('a max-tokens probe escalates through the budget ladder before deciding', async () => {
+  const f = fixture({ behaviours: [{ kind: 'max-tokens' }, PROBE_TOKEN] });
+  assert.equal(await f.probe.ensure(route, f.request), 'supported');
+  assert.deepEqual(f.configs.map(config => config.maxTokens), [PROBE_BUDGETS[0], PROBE_BUDGETS[1]]);
+});
+
+test('a probe that exhausts every budget stays unknown', async () => {
+  const f = fixture({ behaviours: [{ kind: 'max-tokens' }, { kind: 'max-tokens' }, { kind: 'max-tokens' }] });
+  assert.equal(await f.probe.ensure(route, f.request), 'unknown');
+  assert.deepEqual(f.configs.map(config => config.maxTokens), [...PROBE_BUDGETS]);
 });
 
 test('a matching reply records system support for that route', async () => {

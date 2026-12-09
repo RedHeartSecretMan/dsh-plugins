@@ -40,6 +40,7 @@ export const SETTINGS_FIELDS = Object.freeze({
   fallbackProvider: 'string',
   fallbackModel: 'string',
   roleProbe: 'boolean',
+  forceRoleless: 'boolean',
   agentsInstructions: 'boolean',
   agentsInstructionsMaxBytes: 'number',
   backfill: 'boolean',
@@ -157,6 +158,7 @@ export function settingsValues(config) {
     fallbackProvider: config.fallbackRoute?.provider ?? '',
     fallbackModel: config.fallbackRoute?.model ?? '',
     roleProbe: config.roleProbe.enabled,
+    forceRoleless: config.forceRoleless,
     agentsInstructions: config.agentsInstructions.enabled,
     agentsInstructionsMaxBytes: config.agentsInstructions.maxBytes,
     backfill: config.backfill.enabled,
@@ -270,6 +272,7 @@ export function formatFullConfigYaml(config) {
     retryDelayMs: config.retryDelayMs,
     maxProvisionalRefinements: config.maxProvisionalRefinements,
     roleProbe: { enabled: config.roleProbe.enabled },
+    forceRoleless: config.forceRoleless,
     agentsInstructions: {
       enabled: config.agentsInstructions.enabled,
       maxBytes: config.agentsInstructions.maxBytes,

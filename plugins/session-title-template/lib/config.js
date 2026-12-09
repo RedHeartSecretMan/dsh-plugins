@@ -77,6 +77,8 @@ export const DEFAULTS = {
   retryAttempts: 3,
   retryDelayMs: 500,
   roleProbe: { enabled: true },
+  /** Force every title request to deliver its instruction in the user message. */
+  forceRoleless: false,
   maxProvisionalRefinements: 4,
   agentsInstructions: { enabled: true, maxBytes: 4096 },
   backfill: { enabled: false },
@@ -279,6 +281,8 @@ export function resolveConfig(config) {
   rejectUnknown(roleProbeRaw, ["enabled"], "roleProbe");
   const roleProbeEnabled = roleProbeRaw.enabled === undefined ? DEFAULTS.roleProbe.enabled : roleProbeRaw.enabled;
   if (typeof roleProbeEnabled !== "boolean") invalid("roleProbe.enabled", "must be a boolean");
+  const forceRoleless = raw.forceRoleless === undefined ? DEFAULTS.forceRoleless : raw.forceRoleless;
+  if (typeof forceRoleless !== "boolean") invalid("forceRoleless", "must be a boolean");
 
   return Object.freeze({
     template,
@@ -304,6 +308,7 @@ export function resolveConfig(config) {
     retryDelayMs: requireInteger(raw.retryDelayMs === undefined ? DEFAULTS.retryDelayMs : raw.retryDelayMs, "retryDelayMs", 0, 10000),
     maxProvisionalRefinements: requireInteger(refinementLimit, "maxProvisionalRefinements", 1, 100),
     roleProbe: Object.freeze({ enabled: roleProbeEnabled }),
+    forceRoleless,
     agentsInstructions: Object.freeze({
       enabled: agentsInstructionsEnabled,
       maxBytes: agentsInstructionsMaxBytes,

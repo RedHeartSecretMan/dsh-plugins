@@ -1119,6 +1119,7 @@ window.__ModuleLoader__.load({
       subagentDelegationLabel: 'behavior',
       uiLanguage: 'behavior',
       roleProbe: 'behavior',
+      forceRoleless: 'behavior',
       backfill: 'behavior',
       maxInputBytes: 'behavior',
       maxOutputTokens: 'behavior',
@@ -1552,7 +1553,7 @@ window.__ModuleLoader__.load({
               ? { activeTab: 'models' }
               : payload?.code === 'invalid-settings' && /config\.(?:maxInputBytes|maxOutputTokens|timeoutMs|retryAttempts|retryDelayMs|uiLanguage)/u.test(errMessage)
                 ? { activeTab: 'behavior', advancedOpen: true }
-                : payload?.code === 'invalid-settings' && /config\.(?:subagentDelegationLabel|agentsInstructions|roleProbe|backfill\.enabled)/u.test(errMessage)
+                : payload?.code === 'invalid-settings' && /config\.(?:subagentDelegationLabel|agentsInstructions|roleProbe|forceRoleless|backfill\.enabled)/u.test(errMessage)
                   ? { activeTab: 'behavior' }
                   : {};
         finish({ ...extra, notice: { kind: 'error', text: settingsErrorText(payload, t) } });
@@ -2640,6 +2641,8 @@ window.__ModuleLoader__.load({
             })),
           h(SettingRow, { label: t('settings.roleProbe'), hint: t('settings.roleProbe.hint'), topDivider: true, compact: true },
             h(ToggleControl, { checked: draft.roleProbe === true, disabled: locked, ariaLabel: t('settings.roleProbe'), onChange: (value) => setField('roleProbe', value) })),
+          h(SettingRow, { label: t('settings.forceRoleless'), hint: t('settings.forceRoleless.hint'), topDivider: true, compact: true },
+            h(ToggleControl, { checked: draft.forceRoleless === true, disabled: locked, ariaLabel: t('settings.forceRoleless'), onChange: (value) => setField('forceRoleless', value) })),
           h(SettingRow, { label: t('settings.backfill'), hint: t('settings.backfill.hint'), topDivider: true, compact: true },
             h(ToggleControl, { checked: draft.backfill === true, disabled: locked, ariaLabel: t('settings.backfill'), onChange: (value) => setField('backfill', value) })),
         ),
@@ -3548,6 +3551,8 @@ window.__ModuleLoader__.load({
             'settings.agentsInstructionsMaxBytes.hint': '字节数（256–65536）',
             'settings.roleProbe': '端点指令探针',
             'settings.roleProbe.hint': '确认端点确实收到了指令块',
+            'settings.forceRoleless': '强制 Roleless 模式',
+            'settings.forceRoleless.hint': '开启后标题请求强制把指令放进 user 消息，不再发送 system/developer 角色',
             'settings.backfill': '补写历史标题',
             'settings.backfill.hint': '启动后自动为旧会话补齐模板标题（保留手动重命名或固定的标题）',
             'settings.maxInputBytes': '输入字节上限',
@@ -3787,6 +3792,8 @@ window.__ModuleLoader__.load({
             'settings.agentsInstructionsMaxBytes.hint': 'Bytes (256–65536)',
             'settings.roleProbe': 'Endpoint instruction probe',
             'settings.roleProbe.hint': 'Check that the endpoint receives the instruction block',
+            'settings.forceRoleless': 'Force roleless mode',
+            'settings.forceRoleless.hint': 'Deliver title instructions in the user message instead of sending a system or developer role',
             'settings.backfill': 'Backfill past titles',
             'settings.backfill.hint': 'Backfill older sessions after startup (manually renamed or pinned titles are kept)',
             'settings.maxInputBytes': 'Max input bytes',
