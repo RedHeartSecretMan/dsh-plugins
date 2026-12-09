@@ -40,6 +40,7 @@ npm test
 #    README.md / README.zh-CN.md: 安装版本与资产链接
 #    docs/VALIDATION.md: 当前发布版本
 #    CHANGELOG.md: 顶部新增一条
+#    .github/release-notes/<plugin>-<version>.md: 发布说明（第一行是 H1 标题）
 cd ../..
 
 # 3. 提交范围只包含目标插件
@@ -57,7 +58,8 @@ git push origin session-video-intake-v0.1.3
 1. 从 tag 解析插件名与版本，校验 `package.json` 版本一致；
 2. 在该插件目录运行 `npm run check` 与 `npm test`；
 3. `npm pack` 并重命名资产为 `<plugin>-<version>.tgz`；
-4. 创建 Release；如果 Release 已存在（例如先手动创建），则覆盖上传资产。
+4. 读取 `.github/release-notes/<plugin>-<version>.md`：第一行去掉 `# ` 作为 Release 标题，其余内容作为 notes；
+5. 创建 Release；如果 Release 已存在（例如先手动创建），则覆盖上传资产并更新标题与 notes。缺少 notes 文件时工作流直接失败，不再回退到自动生成的提交列表。
 
 等待工作流成功后，核对 Release 资产即可，不再需要手动执行 `gh release create`。
 
@@ -67,11 +69,14 @@ git push origin session-video-intake-v0.1.3
 cd plugins/session-video-intake
 npm pack --pack-destination /tmp
 mv /tmp/redheartsecretman-session-video-intake-0.1.3.tgz /tmp/session-video-intake-0.1.3.tgz
+cd ../..
+NOTES=.github/release-notes/session-video-intake-0.1.3.md
+TITLE=$(head -n 1 "$NOTES" | sed 's/^# //')
 gh release create session-video-intake-v0.1.3 \
   /tmp/session-video-intake-0.1.3.tgz \
   --repo RedHeartSecretMan/dsh-plugins \
-  --title "session-video-intake 0.1.3" \
-  --notes "本次变更摘要"
+  --title "$TITLE" \
+  --notes-file <(tail -n +2 "$NOTES")
 ```
 
 本机 profile 使用 `link:` 安装时，**只改版本不需要重装**；只有包名或目录路径变化时才需要在该 profile 里执行 `pnpm install`。
@@ -96,6 +101,7 @@ gh release create session-video-intake-v0.1.3 \
 - [ ] `git fetch --tags && node tools/status.mjs` 确认只有目标插件有变更
 - [ ] 目标插件 `npm run check` 与 `npm test` 通过
 - [ ] 只改了目标插件的版本、README、验收文档和 CHANGELOG
+- [ ] `.github/release-notes/<plugin>-<version>.md` 第一行是 H1 标题，正文含 Summary / Changes / Install and upgrade / Verification / Full Changelog，且中英双语
 - [ ] `release(<plugin>): vX` 提交只包含目标插件目录
 - [ ] tag 指向该提交，`release-plugin` 工作流成功并上传了 `<plugin>-<version>.tgz`
 - [ ] `node tools/status.mjs` 显示目标插件 `unchanged`

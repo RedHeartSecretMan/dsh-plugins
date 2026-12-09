@@ -44,12 +44,29 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           ASSET="$RUNNER_TEMP/${PLUGIN}-${VERSION}.tgz"
+          NOTES=".github/release-notes/${PLUGIN}-${VERSION}.md"
+          test -f "$NOTES"
+          IFS= read -r TITLE < "$NOTES"
+          case "$TITLE" in
+            "# "*) TITLE="${TITLE#\# }" ;;
+            *)
+              echo "The first line of $NOTES must be a Markdown H1 release title."
+              exit 1
+              ;;
+          esac
+          test -n "$TITLE"
+          BODY="$RUNNER_TEMP/release-notes.md"
+          tail -n +2 "$NOTES" > "$BODY"
           if gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             gh release upload "$GITHUB_REF_NAME" "$ASSET" --repo "$GITHUB_REPOSITORY" --clobber
+            gh release edit "$GITHUB_REF_NAME" \
+              --repo "$GITHUB_REPOSITORY" \
+              --title "$TITLE" \
+              --notes-file "$BODY"
           else
             gh release create "$GITHUB_REF_NAME" "$ASSET" \
               --repo "$GITHUB_REPOSITORY" \
-              --title "${PLUGIN} ${VERSION}" \
-              --generate-notes \
+              --title "$TITLE" \
+              --notes-file "$BODY" \
               --verify-tag
           fi
