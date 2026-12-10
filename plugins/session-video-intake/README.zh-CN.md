@@ -177,7 +177,7 @@ storyboard 做法参考 [dsh-video-storyboard](https://github.com/SAOS-3624/dsh-
 
 - storyboard 是近似采样：场景检测本身是启发式，快速运动、闪烁和连续运镜会丢失细节，音频不会转写。
 - 分镜图固定为 PNG；裸 HTTP(S) 链接交给 FFmpeg 直接读取，不写入附件库。
-- 支持 MP4 和 WebM；本地文件会校验容器签名、字节数和 SHA-256。
+- 支持 MP4、WebM、MOV、MKV、M4V、AVI、TS/MTS/M2TS、FLV、3GP、OGV；本地文件会校验容器签名、字节数和 SHA-256。
 - 裸链接必须是 HTTP(S) 且路径以 `.mp4`/`.webm` 结尾；Markdown 链接、代码段和引号内链接保持文本。
 - 挂载 provider 内部结构是有意取舍：profile 只保留自己的路由。若未来 SDK 移除 pi-ai profile 结构，插件会明确失败而不是猜测。
 - payload 钩子覆盖当前已装适配器产生的两种 OpenAI 兼容形状。原生视频写入 Chat Completions `messages` 的 `video_url` 或 Responses `input` 的 `input_video`；未知形状以 `VIDEO_SDK_UNSUPPORTED` 失败，而不是静默降级。

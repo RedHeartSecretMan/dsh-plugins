@@ -1,6 +1,6 @@
 {
   "meta": {
-    "title": "Session Video Intake",
-    "description": "Handles input video automatically according to the current model's capability."
+    "title": "Session video intake",
+    "description": "Handles video attachments and references for the selected provider/model route: native video when supported, a storyboard fallback for image-only models, or an explicit failure. No extra provider is registered; the fallback may download a managed FFmpeg."
   }
 }

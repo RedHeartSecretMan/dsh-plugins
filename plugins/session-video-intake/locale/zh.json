@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "会话视频输入",
-    "description": "按当前模型能力自动处理输入视频"
+    "description": "按当前 provider/model 路由处理视频附件与引用：支持原生视频时直接发送，仅支持图片时生成 storyboard，两者都不支持时明确失败。插件不注册额外 provider；storyboard 回退可能下载托管 FFmpeg。"
   }
 }

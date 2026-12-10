@@ -177,7 +177,7 @@ The storyboard approach follows [dsh-video-storyboard](https://github.com/SAOS-3
 
 - Storyboards are an approximation: scene detection is a heuristic, fast motion, flicker and continuous camera movement still lose detail, and audio is not transcribed.
 - The sheet is always PNG. Bare HTTP(S) links are read by FFmpeg directly and are not persisted into the attachment store.
-- Supported containers are MP4 and WebM. Local files are checked for container signature, byte count and SHA-256.
+- Container support covers MP4, WebM, MOV, MKV, M4V, AVI, TS/MTS/M2TS, FLV, 3GP and OGV. Local files are checked for container signature, byte count and SHA-256.
 - Bare links must be HTTP(S) with a supported video path; Markdown links, code spans and quoted links remain ordinary text.
 - Attaching to provider internals is deliberate: the profile keeps only its own routes. If a future SDK removes the pi-ai profile structure, the plugin fails clearly instead of guessing.
 - The payload hook handles the two OpenAI-compatible shapes the installed adapters produce. Native video is written into Chat Completions `messages` as `video_url` or into Responses `input` as `input_video`; an unknown payload shape fails with `VIDEO_SDK_UNSUPPORTED` rather than degrading silently.
