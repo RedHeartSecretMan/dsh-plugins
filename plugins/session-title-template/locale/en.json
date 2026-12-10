@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Session title template",
-    "description": "Names session titles automatically in a configurable [date][type] topic template, with sidebar Session title menu actions, row status icons, a status modal, and the /title command."
+    "description": "Configurable [date][type] session titles. The Session title sidebar menu provides View status, Auto-generate and Pin current, plus Naming settings; supports a type vocabulary, AGENTS naming excerpts and optional backfill. Replaces the built-in session-title provider; title generation makes extra model requests."
   }
 }
